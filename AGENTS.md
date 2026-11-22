@@ -60,6 +60,8 @@ Call something a constraint only when an external system or a measurement sets i
 - A repository never reads the clock. Every method that writes takes `now` from its service, so one action puts one time into every document it changes.
 - Every entity extends `BaseEntity`. Take the stamp of a new document from `createdStamp`, wrap an update in `withUpdateStamp`, and end a pipeline update with `updateStampStage`, all from `src/entity.ts`. Never write `version`, `createdAt` or `updatedAt` by hand: an update without the stamp passes the types and the tests.
 - Call the driver directly. Do not add a base repository class or a wrapper over `Collection`.
+- Run writes that must land together in `transactions.run(name, callback)`, and pass its `tx` as the last argument to every repository and service call inside. A call without `tx` writes outside the transaction, and a test of that one call does not show it.
+- The callback of `transactions.run` runs again on a write conflict. Call nothing outside MongoDB in it: hand an event, a message or a metric to `tx.afterCommit`, which runs it once after the commit.
 
 ### Files
 
@@ -117,6 +119,7 @@ Read `plugins/app/telegram/README.md` before you write bot code. These rules bre
 - Keep the pnpm version in `mise.toml` and in `packageManager` in sync. Put pnpm settings in `pnpm-workspace.yaml`; `.npmrc` keeps only the registry.
 - `mise.toml` loads environment variables from the root `.env` file. `DATABASE_URL` and `VALKEY_URL` are there for local integration tests and feature work; use them when needed, but do not print secret values. The tests load `apps/server/.env.test` over them, so a variable in that file never comes from the root `.env`.
 - Valkey must be 9.0 or newer, locally and in `TEST_VALKEY_URL` for CI: the Telegram session uses `HPEXPIRE`.
+- MongoDB must be a replica set, locally and in `TEST_DATABASE_URL` for CI: a transaction of `transactions.run` fails on a standalone server.
 - Production runs 2 to 4 pods; a preview runs one pod. Keep state that several updates share in Valkey or MongoDB, never in the memory of a pod: a preview does not show that mistake.
 - Preview resources keep their Valkey data in memory; production persists it and never evicts keys.
 - The liveness probe reads `/live`, which calls nothing outside the process and skips `@fastify/under-pressure` through `pressureExemptConfig`. `/status` checks MongoDB and Valkey and serves the startup and readiness probes. Never point liveness at a check of an external system: an outage then restarts every pod at once and fixes nothing.
