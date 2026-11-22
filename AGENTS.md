@@ -46,6 +46,7 @@ Call something a constraint only when an external system or a measurement sets i
 - The bot works in private chats only. Do not add group-specific behavior such as reply targets or forum topics.
 - Services are classes registered as Fastify decorators through `fastify-plugin` with explicit `dependencies`. Read them with `fastify.getDecorator<T>()`, and read the config with `fastify.getDecorator<Env>("config")`. Use module augmentation only for third-party plugin types, never for app-owned decorators.
 - A route file matches its parent directory name, such as `telegram/telegram.ts` for the prefix `/api/telegram`.
+- Count everything that an owner earns, spends or collects through `LedgerService`, and read `plugins/app/ledger/README.md` first. A reference names one event, so a second settlement of the same thing takes a new reference; a kind stays declared while the journal has its entries.
 
 ### Project structure
 
@@ -62,6 +63,7 @@ Call something a constraint only when an external system or a measurement sets i
 - Call the driver directly. Do not add a base repository class or a wrapper over `Collection`.
 - Run writes that must land together in `transactions.run(name, callback)`, and pass its `tx` as the last argument to every repository and service call inside. A call without `tx` writes outside the transaction, and a test of that one call does not show it.
 - The callback of `transactions.run` runs again on a write conflict. Call nothing outside MongoDB in it: hand an event, a message or a metric to `tx.afterCommit`, which runs it once after the commit.
+- Let an error leave the callback of `transactions.run`. A caught error commits the writes that the failed call made before it; catch one only when the README of its domain says that it is thrown before any write, as `LedgerInsufficientFundsError` is.
 
 ### Files
 

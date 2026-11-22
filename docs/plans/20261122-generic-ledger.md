@@ -99,8 +99,8 @@ Reads:
 
 1. Check the call without the database.
 2. Read the entries of the reference; return them on a replay.
-3. Update each account with one `findOneAndUpdate` that changes `balance`, `totalIncome` and `version` and returns the document after the change. A debit on a unit without `allowNegative` carries the condition `balance >= amount`; no document means `LedgerInsufficientFundsError`. A credit upserts.
-4. Insert the entries with one `insertMany`.
+3. Sum the legs per account, read the accounts that end lower and throw `LedgerInsufficientFundsError` when a balance can't cover its sum. Nothing is written before this check, so a caller that catches the error keeps its transaction.
+4. Update each account with one `findOneAndUpdate` that changes `balance`, `totalIncome` and `version` and returns the document after the change, and insert its entry.
 5. Call the subscribers in the order of the legs.
 
 Two transactions on one account: the later one gets a write conflict and the driver runs its callback again. A local probe of the simplified path (one account update and one entry insert in `withTransaction`, MongoDB 7.0.43, one node of a replica set): 30 concurrent first credits to a new account all passed in 149 callback attempts; 40 concurrent debits of 10 from 300 gave 30 passes, 10 refusals, a balance of 0 and the numbers 1 to 60. So an account must not be shared by many users when every action of theirs touches it.
@@ -124,34 +124,34 @@ The driver retries for 120 s by default. The runner passes `timeoutMS` of 10 s: 
 
 ### 1. Repositories in one form
 
-- [ ] Add the helpers to `src/entity.ts`: the stamp of a new document, the stamp of an update that keeps the `$set` and the `$inc` of the change, the stamp stage of a pipeline update that also fills `createdAt` and `version` of a document that has none.
-- [ ] Move `isDuplicateKeyError` from `bots-repository.ts` to `plugins/external/mongo.ts`.
-- [ ] `SettingEntity` extends `BaseEntity`; new settings start at version 0 and get `createdAt`.
-- [ ] Migration: set `createdAt` of the stored settings from `updatedAt`. Say in the commit message that an old pod still creates a setting without `createdAt` until it is replaced, and that the stage above fills it on the next write.
-- [ ] Rewrite the writes of `users`, `invites`, `poker`, `settings` and `bots` repositories on the helpers; stamp the two updates of `ensureRoot`.
-- [ ] Pass `now` from the services: `users-service.ts`, `user-settings-service.ts`, `telegram-command-menus.ts`, `bots-registry.ts`, `bots-service.ts`, `settings-service.ts`, `invites-service.ts`.
-- [ ] Tests of the helpers in `src/entity.test.ts`; the tests of the five domains stay green.
-- [ ] `AGENTS.md`: the rules of a repository, following the `write-docs` skill.
+- [x] Add the helpers to `src/entity.ts`: the stamp of a new document, the stamp of an update that keeps the `$set` and the `$inc` of the change, the stamp stage of a pipeline update that also fills `createdAt` and `version` of a document that has none.
+- [x] Move `isDuplicateKeyError` from `bots-repository.ts` to `plugins/external/mongo.ts`.
+- [x] `SettingEntity` extends `BaseEntity`; new settings start at version 0 and get `createdAt`.
+- [x] Migration: set `createdAt` of the stored settings from `updatedAt`. Say in the commit message that an old pod still creates a setting without `createdAt` until it is replaced, and that the stage above fills it on the next write.
+- [x] Rewrite the writes of `users`, `invites`, `poker`, `settings` and `bots` repositories on the helpers; stamp the two updates of `ensureRoot`.
+- [x] Pass `now` from the services: `users-service.ts`, `user-settings-service.ts`, `telegram-command-menus.ts`, `bots-registry.ts`, `bots-service.ts`, `settings-service.ts`, `invites-service.ts`.
+- [x] Tests of the helpers in `src/entity.test.ts`; the tests of the five domains stay green.
+- [x] `AGENTS.md`: the rules of a repository, following the `write-docs` skill.
 
 ### 2. Transaction runner
 
-- [ ] `plugins/app/transactions-service.ts` with `TransactionsService`, `Transaction` and the plugin `transactions`.
-- [ ] `transactions-service.test.ts`: a rollback on an error, a retry on a write conflict, an effect that runs once and only after the commit, a failed effect in the real log output, the timeout.
-- [ ] `AGENTS.md`: inside `run` every call takes `tx`; calls outside MongoDB go through `afterCommit`; MongoDB must be a replica set.
+- [x] `plugins/app/transactions-service.ts` with `TransactionsService`, `Transaction` and the plugin `transactions`.
+- [x] `transactions-service.test.ts`: a rollback on an error, a retry on a write conflict, an effect that runs once and only after the commit, a failed effect in the real log output, the timeout.
+- [x] `AGENTS.md`: inside `run` every call takes `tx`; calls outside MongoDB go through `afterCommit`; MongoDB must be a replica set.
 
 ### 3. Ledger
 
-- [ ] Migration with both collections and their indexes.
-- [ ] `ledger-account-entity.ts`, `ledger-entry-entity.ts`, `ledger-errors.ts`.
-- [ ] `ledger-unit.ts`: the declaration, `leg`, `account`, `owns`, `subscribe`.
-- [ ] `ledger-repository.ts`: apply a movement, accumulate, the reads.
-- [ ] `ledger-service.ts`: `unit`, `record`, `reverse`, `accumulate`, the reads, the check of a kind on read.
-- [ ] `ledger-service.test.ts` covers: a posting with several legs, a refusal that leaves nothing, a replay, a conflict of legs, concurrent debits, one reference sent twice at once, a reversal with and without `forgive`, an accumulation over two periods, subscribers, `history` in both orders and over a period, `statement` with a late reversal, `balanceAt`, `sum`, an undeclared kind, an account of a second bot that is not found.
-- [ ] `plugins/app/ledger/README.md`, following the `write-docs` skill, with neutral examples: the unit `points`, the kinds `accrual` and `redemption`.
+- [x] Migration with both collections and their indexes.
+- [x] `ledger-account-entity.ts`, `ledger-entry-entity.ts`, `ledger-errors.ts`.
+- [x] `ledger-unit.ts`: the declaration, `leg`, `account`, `owns`, `subscribe`.
+- [x] `ledger-repository.ts`: apply a movement, accumulate, the reads.
+- [x] `ledger-service.ts`: `unit`, `record`, `reverse`, `accumulate`, the reads, the check of a kind on read.
+- [x] `ledger-service.test.ts` covers: a posting with several legs, a refusal that leaves nothing, a replay, a conflict of legs, concurrent debits, one reference sent twice at once, a reversal with and without `forgive`, an accumulation over two periods, subscribers, `history` in both orders and over a period, `statement` with a late reversal, `balanceAt`, `sum`, an undeclared kind, an account of a second bot that is not found.
+- [x] `plugins/app/ledger/README.md`, following the `write-docs` skill, with neutral examples: the unit `points`, the kinds `accrual` and `redemption`.
 
 ### 4. Backlog
 
-- [ ] `docs/backlog/`: the ledger has no reconciliation of a balance with its journal; it is needed once something writes past the ledger. Follow the format of the existing items.
+- [x] `docs/backlog/`: the ledger has no reconciliation of a balance with its journal; it is needed once something writes past the ledger. Follow the format of the existing items.
 
 ### Checks
 
