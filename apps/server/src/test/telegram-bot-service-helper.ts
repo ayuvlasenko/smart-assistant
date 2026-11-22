@@ -275,11 +275,14 @@ export async function buildTwoBotsTestApp(
         telegramApiFactory: () => child,
         env: { ...options.env, BOTS_ENCRYPTION_KEY: key },
     });
-    const bot = await app.botsRepository.createIfMissing({
-        telegramId: "42",
-        username: "child_bot",
-        token: new BotTokenCipher(key).encrypt("42:child-token"),
-    });
+    const bot = await app.botsRepository.createIfMissing(
+        {
+            telegramId: "42",
+            username: "child_bot",
+            token: new BotTokenCipher(key).encrypt("42:child-token"),
+        },
+        new Date(),
+    );
 
     if (!bot) {
         throw new Error("Bot 42 is already stored");
@@ -311,7 +314,11 @@ export async function setTestBotAutoBan(
             { botId, name: autoBanSetting.name },
             {
                 $set: { value: autoBan, updatedAt: new Date() },
-                $setOnInsert: { version: 0, updatedBy: new ObjectId() },
+                $setOnInsert: {
+                    version: 0,
+                    createdAt: new Date(),
+                    updatedBy: new ObjectId(),
+                },
             },
             { upsert: true },
         );

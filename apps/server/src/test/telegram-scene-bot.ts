@@ -87,15 +87,18 @@ export async function buildTelegramSceneBot(
 
         allowedUserIds.add(telegramId);
 
-        const { user } = await usersRepository.findOneByTelegramIdOrCreate({
-            botId: (await telegramBots.root()).id,
-            telegramId: String(telegramId),
-            isBanned: false,
-            languageCode: "en",
-        });
+        const { user } = await usersRepository.findOneByTelegramIdOrCreate(
+            {
+                botId: (await telegramBots.root()).id,
+                telegramId: String(telegramId),
+                isBanned: false,
+                languageCode: "en",
+            },
+            new Date(),
+        );
 
         if (grants.length) {
-            await usersRepository.grantAccess(user._id, grants);
+            await usersRepository.grantAccess(user._id, grants, new Date());
         }
     };
 

@@ -730,12 +730,15 @@ async function createUser(
 ): Promise<UserEntity> {
     nextTelegramId += 1;
 
-    const { user } = await bot.usersRepository.findOneByTelegramIdOrCreate({
-        botId,
-        telegramId: String(nextTelegramId),
-        isBanned: false,
-        languageCode: "en",
-    });
+    const { user } = await bot.usersRepository.findOneByTelegramIdOrCreate(
+        {
+            botId,
+            telegramId: String(nextTelegramId),
+            isBanned: false,
+            languageCode: "en",
+        },
+        new Date(),
+    );
 
     await testMongo.mongo
         .collection("users")

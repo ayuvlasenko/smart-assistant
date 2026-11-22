@@ -920,7 +920,11 @@ async function allowWith(
 }
 
 async function startWith(bot: PokerBot, module: string): Promise<void> {
-    await bot.botsRepository.setStartModule(bot.botsRegistry.rootId, module);
+    await bot.botsRepository.setStartModule(
+        bot.botsRegistry.rootId,
+        module,
+        new Date(),
+    );
 }
 
 async function createRoomThroughForm(

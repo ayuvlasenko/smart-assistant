@@ -117,6 +117,7 @@ export class SettingsService {
             setting.name,
             value,
             actor._id,
+            new Date(),
         );
         await this.announce(actor, setting, value);
     }
@@ -129,6 +130,7 @@ export class SettingsService {
             setting.name,
             setting.defaultValue,
             actor._id,
+            new Date(),
         );
 
         await this.announce(actor, setting, value);
@@ -155,6 +157,7 @@ export class SettingsService {
             choice,
             setting.defaultValue,
             actor._id,
+            new Date(),
         );
 
         await this.announce(actor, setting, value);

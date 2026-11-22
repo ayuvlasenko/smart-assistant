@@ -356,12 +356,15 @@ void describe("TelegramUpdateHandler", () => {
             registerRoutes: registerPing,
         });
 
-        await usersRepository.findOneByTelegramIdOrCreate({
-            botId: testBotId,
-            telegramId: "987654328",
-            isBanned: false,
-            languageCode: "en",
-        });
+        await usersRepository.findOneByTelegramIdOrCreate(
+            {
+                botId: testBotId,
+                telegramId: "987654328",
+                isBanned: false,
+                languageCode: "en",
+            },
+            new Date(),
+        );
 
         const update = buildTelegramTextMessageUpdate({
             update_id: 42,
@@ -430,12 +433,15 @@ void describe("TelegramUpdateHandler", () => {
             registerRoutes: registerPing,
         });
 
-        await usersRepository.findOneByTelegramIdOrCreate({
-            botId: testBotId,
-            telegramId: "987654324",
-            isBanned: true,
-            languageCode: "en",
-        });
+        await usersRepository.findOneByTelegramIdOrCreate(
+            {
+                botId: testBotId,
+                telegramId: "987654324",
+                isBanned: true,
+                languageCode: "en",
+            },
+            new Date(),
+        );
 
         await telegramUpdateHandler.handle(
             await telegramBots.root(),
@@ -678,12 +684,15 @@ void describe("TelegramUpdateHandler", () => {
             },
         });
 
-        await bot.usersRepository.findOneByTelegramIdOrCreate({
-            botId: testBotId,
-            telegramId: "987654332",
-            isBanned: false,
-            languageCode: "uk",
-        });
+        await bot.usersRepository.findOneByTelegramIdOrCreate(
+            {
+                botId: testBotId,
+                telegramId: "987654332",
+                isBanned: false,
+                languageCode: "uk",
+            },
+            new Date(),
+        );
         await bot.telegramUpdateHandler.handle(
             await bot.telegramBots.root(),
             buildTelegramTextMessageUpdate({
@@ -796,12 +805,15 @@ void describe("TelegramUpdateHandler", () => {
                 t,
             });
 
-        await usersRepository.findOneByTelegramIdOrCreate({
-            botId: testBotId,
-            telegramId: "987654336",
-            isBanned: false,
-            languageCode: "uk",
-        });
+        await usersRepository.findOneByTelegramIdOrCreate(
+            {
+                botId: testBotId,
+                telegramId: "987654336",
+                isBanned: false,
+                languageCode: "uk",
+            },
+            new Date(),
+        );
         await telegramUpdateHandler.handle(
             await telegramBots.root(),
             buildTelegramTextMessageUpdate({

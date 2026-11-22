@@ -168,7 +168,11 @@ export class TelegramCommandMenus {
             Number(user.telegramId),
             commandMenu ? commands : undefined,
         );
-        await this.usersRepository.setCommandMenu(user._id, commandMenu);
+        await this.usersRepository.setCommandMenu(
+            user._id,
+            commandMenu,
+            new Date(),
+        );
         this.telegramMetrics.recordCommandMenuSync(
             commandMenu ? "set" : "removed",
         );

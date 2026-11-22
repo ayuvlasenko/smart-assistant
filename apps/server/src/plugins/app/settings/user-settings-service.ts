@@ -79,6 +79,7 @@ export class UserSettingsService {
             user._id,
             setting.name,
             value === setting.defaultValue ? undefined : value,
+            new Date(),
         );
 
         this.log.info(

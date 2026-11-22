@@ -64,6 +64,7 @@ The settings of a bot in the code now are `users.autoBan`, `access.defaultGrants
     "value": 12,
     "version": 3,
     "updatedBy": "66f1c2…",
+    "createdAt": "2026-10-16T09:00:00Z",
     "updatedAt": "2026-10-17T12:00:00Z"
 }
 ```

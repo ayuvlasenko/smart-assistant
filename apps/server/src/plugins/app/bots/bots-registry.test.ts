@@ -214,13 +214,16 @@ void describe("BotsRegistry root token of a stored bot", () => {
             t,
             env: { BOTS_ENCRYPTION_KEY: key },
         });
-        const child = await first.botsRepository.createIfMissing({
-            telegramId: "42",
-            username: "child_bot",
-            token: new BotTokenCipher(key).encrypt(
-                "42:child-token-AAAAAAAAAAAAAAAAAAAAAAAAA",
-            ),
-        });
+        const child = await first.botsRepository.createIfMissing(
+            {
+                telegramId: "42",
+                username: "child_bot",
+                token: new BotTokenCipher(key).encrypt(
+                    "42:child-token-AAAAAAAAAAAAAAAAAAAAAAAAA",
+                ),
+            },
+            new Date(),
+        );
 
         assert.ok(child);
 
@@ -249,6 +252,51 @@ void describe("BotsRegistry root token of a stored bot", () => {
             await second.botsRegistry.find(first.botsRegistry.rootId),
             undefined,
         );
+    });
+
+    void it("stamps the two bots that swap the root and leaves the root bot of a restart as it was", async (t) => {
+        const key = randomBytes(32).toString("base64");
+        const bots = testMongo.mongo.collection<BotEntity>("bots");
+        const stampOf = async (_id: string) => {
+            const bot = await bots.findOne({ _id });
+
+            return { version: bot?.version, updatedAt: bot?.updatedAt };
+        };
+        const first = await buildTelegramBotServiceTestApp({
+            testMongo,
+            t,
+            env: { BOTS_ENCRYPTION_KEY: key },
+        });
+        const rootId = first.botsRegistry.rootId;
+        const started = await stampOf(rootId);
+
+        await buildTelegramBotServiceTestApp({
+            testMongo,
+            t,
+            env: { BOTS_ENCRYPTION_KEY: key },
+        });
+
+        assert.deepEqual(await stampOf(rootId), started);
+
+        const child = await createBot(first.botsRepository, {
+            telegramId: "42",
+            username: "child_bot",
+            token: new BotTokenCipher(key).encrypt(
+                "42:child-token-AAAAAAAAAAAAAAAAAAAAAAAAA",
+            ),
+        });
+
+        await buildTelegramBotServiceTestApp({
+            testMongo,
+            t,
+            env: {
+                BOTS_ENCRYPTION_KEY: key,
+                TELEGRAM_BOT_TOKEN: "42:child-token-AAAAAAAAAAAAAAAAAAAAAAAAA",
+            },
+        });
+
+        assert.equal((await stampOf(rootId)).version, 1);
+        assert.equal((await stampOf(child._id)).version, 1);
     });
 });
 
@@ -331,7 +379,7 @@ async function createBot(
     botsRepository: BotsRepository,
     data: BotData,
 ): Promise<BotEntity> {
-    const bot = await botsRepository.createIfMissing(data);
+    const bot = await botsRepository.createIfMissing(data, new Date());
 
     assert.ok(bot);
 

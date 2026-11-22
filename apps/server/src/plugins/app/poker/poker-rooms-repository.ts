@@ -1,6 +1,7 @@
 import { FastifyInstance } from "fastify";
 import fp from "fastify-plugin";
 import { Collection, Filter, ObjectId } from "mongodb";
+import { createdStamp, withUpdateStamp } from "../../../entity.js";
 import { readMongoDb } from "../../external/mongo.js";
 import {
     PokerRoomEntity,
@@ -31,9 +32,7 @@ export class PokerRoomsRepository {
         const room: PokerRoomEntity = {
             _id: new ObjectId(),
             ...data,
-            version: 0,
-            createdAt: now,
-            updatedAt: now,
+            ...createdStamp(now),
         };
 
         await this.rooms.insertOne(room);
@@ -76,10 +75,7 @@ export class PokerRoomsRepository {
     ): Promise<PokerRoomEntity | null> {
         return this.rooms.findOneAndUpdate(
             { _id: room._id, version: room.version },
-            {
-                $set: { ...patch, lastActivityAt: now, updatedAt: now },
-                $inc: { version: 1 },
-            },
+            withUpdateStamp({ $set: { ...patch, lastActivityAt: now } }, now),
             { returnDocument: "after" },
         );
     }

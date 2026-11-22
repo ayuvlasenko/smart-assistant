@@ -54,6 +54,13 @@ Call something a constraint only when an external system or a measurement sets i
 - Code that several domains share and that is not a domain itself stays at the top level of `plugins/app/`. `routes/` holds HTTP routes only.
 - The env schema and its `Env` type stay in `src/env.ts`. Every other schema, and the types built from it, lives in the file of the abstraction whose data it describes: the state, screens and button values of a scene in its scene file, the result of a service method in the service file. Other files import it from there.
 
+### Repositories
+
+- A repository owns one unit of consistency, not one collection: collections that never change apart share a repository.
+- A repository never reads the clock. Every method that writes takes `now` from its service, so one action puts one time into every document it changes.
+- Every entity extends `BaseEntity`. Take the stamp of a new document from `createdStamp`, wrap an update in `withUpdateStamp`, and end a pipeline update with `updateStampStage`, all from `src/entity.ts`. Never write `version`, `createdAt` or `updatedAt` by hand: an update without the stamp passes the types and the tests.
+- Call the driver directly. Do not add a base repository class or a wrapper over `Collection`.
+
 ### Files
 
 - Name a file and a directory in kebab case, after the main export of the file, with the domain prefix, so every file name is unique: `users-repository.ts` (`UsersRepository`), `user-entity.ts`, `create-account-scene.ts` (`createAccountScene`), `choose-account-step.ts`. A test is `<file>.test.ts` next to the file.

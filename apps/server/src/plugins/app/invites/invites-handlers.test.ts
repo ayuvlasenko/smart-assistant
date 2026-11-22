@@ -88,6 +88,7 @@ void describe("Invites and the start module", () => {
         await bot.botsRepository.setStartModule(
             bot.botsRegistry.rootId,
             "poker",
+            new Date(),
         );
 
         const pokerInvite = await createInviteAs(bot, admin, {

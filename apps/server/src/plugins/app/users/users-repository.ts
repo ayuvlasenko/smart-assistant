@@ -1,6 +1,7 @@
 import { FastifyInstance } from "fastify";
 import fp from "fastify-plugin";
 import { Collection, ObjectId, UpdateFilter } from "mongodb";
+import { createdStamp, withUpdateStamp } from "../../../entity.js";
 import { readMongoDb } from "../../external/mongo.js";
 import { UserEntity, UserProfile } from "./user-entity.js";
 
@@ -45,8 +46,8 @@ export class UsersRepository {
     async findOneByTelegramIdOrCreate(
         data: Pick<UserEntity, "botId" | "telegramId" | "isBanned"> &
             UserProfile,
+        now: Date,
     ): Promise<UserLookup> {
-        const now = new Date();
         const result = await this.users.findOneAndUpdate(
             { botId: data.botId, telegramId: data.telegramId },
             {
@@ -54,9 +55,7 @@ export class UsersRepository {
                     _id: new ObjectId(),
                     ...withoutUndefined(data),
                     grants: [],
-                    version: 0,
-                    createdAt: now,
-                    updatedAt: now,
+                    ...createdStamp(now),
                 },
             },
             {
@@ -76,41 +75,55 @@ export class UsersRepository {
         };
     }
 
-    updateProfile(_id: ObjectId, profile: UserProfile): Promise<UserEntity> {
+    updateProfile(
+        _id: ObjectId,
+        profile: UserProfile,
+        now: Date,
+    ): Promise<UserEntity> {
         const unset = Object.fromEntries(
             optionalProfileFields
                 .filter((field) => profile[field] === undefined)
                 .map((field) => [field, ""] as const),
         );
 
-        return this.update(_id, {
-            $set: { ...withoutUndefined(profile), updatedAt: new Date() },
-            ...(Object.keys(unset).length ? { $unset: unset } : {}),
-            $inc: { version: 1 },
-        });
+        return this.update(
+            _id,
+            {
+                $set: withoutUndefined(profile),
+                ...(Object.keys(unset).length ? { $unset: unset } : {}),
+            },
+            now,
+        );
     }
 
-    grantAccess(_id: ObjectId, grants: string[]): Promise<UserEntity> {
-        return this.update(_id, {
-            $set: { isBanned: false, updatedAt: new Date() },
-            $addToSet: { grants: { $each: grants } },
-            $inc: { version: 1 },
-        });
+    grantAccess(
+        _id: ObjectId,
+        grants: string[],
+        now: Date,
+    ): Promise<UserEntity> {
+        return this.update(
+            _id,
+            {
+                $set: { isBanned: false },
+                $addToSet: { grants: { $each: grants } },
+            },
+            now,
+        );
     }
 
     async setCommandMenu(
         _id: ObjectId,
         commandMenu: string | undefined,
+        now: Date,
     ): Promise<void> {
         await this.users.updateOne(
             { _id },
-            {
-                ...(commandMenu === undefined
+            withUpdateStamp(
+                commandMenu === undefined
                     ? { $unset: { commandMenu: "" } }
-                    : { $set: { commandMenu } }),
-                $currentDate: { updatedAt: true },
-                $inc: { version: 1 },
-            },
+                    : { $set: { commandMenu } },
+                now,
+            ),
         );
     }
 
@@ -118,25 +131,29 @@ export class UsersRepository {
         _id: ObjectId,
         name: string,
         value: unknown,
+        now: Date,
     ): Promise<UserEntity> {
         const path = `settings.${name}`;
 
-        return this.update(_id, {
-            ...(value === undefined
+        return this.update(
+            _id,
+            value === undefined
                 ? { $unset: { [path]: "" } }
-                : { $set: { [path]: value } }),
-            $currentDate: { updatedAt: true },
-            $inc: { version: 1 },
-        });
+                : { $set: { [path]: value } },
+            now,
+        );
     }
 
     private async update(
         _id: ObjectId,
         change: UpdateFilter<UserEntity>,
+        now: Date,
     ): Promise<UserEntity> {
-        const user = await this.users.findOneAndUpdate({ _id }, change, {
-            returnDocument: "after",
-        });
+        const user = await this.users.findOneAndUpdate(
+            { _id },
+            withUpdateStamp(change, now),
+            { returnDocument: "after" },
+        );
 
         if (!user) {
             throw new Error(`User ${_id.toHexString()} is not stored`);

@@ -307,7 +307,11 @@ void describe("/bots", () => {
             async (botId: string) => {
                 const found = await findOneById(botId);
 
-                await bot.botsRepository.toggleModule(childId, "poker");
+                await bot.botsRepository.toggleModule(
+                    childId,
+                    "poker",
+                    new Date(),
+                );
 
                 return found;
             },

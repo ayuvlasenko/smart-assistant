@@ -1,6 +1,7 @@
 import { FastifyInstance } from "fastify";
 import fp from "fastify-plugin";
 import { Collection, Document, Filter, ObjectId } from "mongodb";
+import { createdStamp, withUpdateStamp } from "../../../entity.js";
 import { readMongoDb } from "../../external/mongo.js";
 import { InviteEntity } from "./invite-entity.js";
 
@@ -21,16 +22,16 @@ export class InvitesRepository {
         this.invites = invites;
     }
 
-    async create(data: InviteData): Promise<InviteEntity> {
-        const invite = buildInvite(data);
+    async create(data: InviteData, now: Date): Promise<InviteEntity> {
+        const invite = buildInvite(data, now);
 
         await this.invites.insertOne(invite);
 
         return invite;
     }
 
-    async createIfMissing(data: InviteData): Promise<boolean> {
-        const { token, ...fields } = buildInvite(data);
+    async createIfMissing(data: InviteData, now: Date): Promise<boolean> {
+        const { token, ...fields } = buildInvite(data, now);
         const result = await this.invites.updateOne(
             { token },
             { $setOnInsert: fields },
@@ -65,11 +66,10 @@ export class InvitesRepository {
                 "activations.userId": { $ne: userId },
                 $expr: isActiveExpression(now),
             },
-            {
-                $push: { activations: { userId, activatedAt: now } },
-                $set: { updatedAt: now },
-                $inc: { version: 1 },
-            },
+            withUpdateStamp(
+                { $push: { activations: { userId, activatedAt: now } } },
+                now,
+            ),
             { returnDocument: "after" },
         );
     }
@@ -77,10 +77,7 @@ export class InvitesRepository {
     revoke(_id: ObjectId, now: Date): Promise<InviteEntity | null> {
         return this.invites.findOneAndUpdate(
             { _id, revokedAt: { $exists: false } },
-            {
-                $set: { revokedAt: now, updatedAt: now },
-                $inc: { version: 1 },
-            },
+            withUpdateStamp({ $set: { revokedAt: now } }, now),
             { returnDocument: "after" },
         );
     }
@@ -99,10 +96,7 @@ export class InvitesRepository {
                     ? {}
                     : { token: { $ne: exceptToken } }),
             },
-            {
-                $set: { revokedAt: now, updatedAt: now },
-                $inc: { version: 1 },
-            },
+            withUpdateStamp({ $set: { revokedAt: now } }, now),
         );
 
         return result.modifiedCount;
@@ -111,11 +105,7 @@ export class InvitesRepository {
     async reopen(_id: ObjectId, now: Date): Promise<void> {
         await this.invites.updateOne(
             { _id },
-            {
-                $unset: { revokedAt: "" },
-                $set: { updatedAt: now },
-                $inc: { version: 1 },
-            },
+            withUpdateStamp({ $unset: { revokedAt: "" } }, now),
         );
     }
 
@@ -142,9 +132,7 @@ export class InvitesRepository {
     }
 }
 
-function buildInvite(data: InviteData): InviteEntity {
-    const now = new Date();
-
+function buildInvite(data: InviteData, now: Date): InviteEntity {
     return {
         _id: new ObjectId(),
         botId: data.botId,
@@ -154,9 +142,7 @@ function buildInvite(data: InviteData): InviteEntity {
         ...(data.maxUses === undefined ? {} : { maxUses: data.maxUses }),
         ...(data.expiresAt ? { expiresAt: data.expiresAt } : {}),
         activations: [],
-        version: 0,
-        createdAt: now,
-        updatedAt: now,
+        ...createdStamp(now),
     };
 }
 

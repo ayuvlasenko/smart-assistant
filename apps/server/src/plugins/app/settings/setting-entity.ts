@@ -1,13 +1,11 @@
 import { ObjectId } from "mongodb";
+import { BaseEntity } from "../../../entity.js";
 
-export interface SettingEntity {
-    _id: ObjectId;
+export interface SettingEntity extends BaseEntity {
     botId: string;
     name: string;
     value: unknown;
-    version: number;
     updatedBy: ObjectId;
-    updatedAt: Date;
 }
 
 export interface SettingsSubjects {

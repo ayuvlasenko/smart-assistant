@@ -2,6 +2,7 @@ import Emittery from "emittery";
 import { FastifyBaseLogger, FastifyInstance } from "fastify";
 import fp from "fastify-plugin";
 import { ObjectId } from "mongodb";
+import { createdStamp } from "../../../entity.js";
 import { AppLogger } from "../app-logger.js";
 import { defaultLanguage, I18nService, Language } from "../i18n-service.js";
 import { FlagSetting, SettingsService } from "../settings/settings-service.js";
@@ -48,16 +49,20 @@ export class UsersService {
     async findOrCreateByTelegramId(
         reported: ReportedUser,
     ): Promise<UserLookup> {
+        const now = new Date();
         const { user, isCreated } =
-            await this.usersRepository.findOneByTelegramIdOrCreate({
-                botId: reported.botId,
-                telegramId: reported.telegramId,
-                ...profileOf(reported, defaultLanguage),
-                isBanned: await this.settingsService.read(
-                    autoBanSetting,
-                    reported.botId,
-                ),
-            });
+            await this.usersRepository.findOneByTelegramIdOrCreate(
+                {
+                    botId: reported.botId,
+                    telegramId: reported.telegramId,
+                    ...profileOf(reported, defaultLanguage),
+                    isBanned: await this.settingsService.read(
+                        autoBanSetting,
+                        reported.botId,
+                    ),
+                },
+                now,
+            );
         const profile = profileOf(reported, user.languageCode);
 
         if (isSameProfile(user, profile)) {
@@ -65,19 +70,19 @@ export class UsersService {
         }
 
         return {
-            user: await this.usersRepository.updateProfile(user._id, profile),
+            user: await this.usersRepository.updateProfile(
+                user._id,
+                profile,
+                now,
+            ),
             isCreated,
         };
     }
 
     async buildNewcomer(botId: string): Promise<UserEntity> {
-        const now = new Date();
-
         return {
             _id: new ObjectId(),
-            version: 0,
-            createdAt: now,
-            updatedAt: now,
+            ...createdStamp(new Date()),
             botId,
             telegramId: "0",
             isBanned: await this.settingsService.read(autoBanSetting, botId),
@@ -87,7 +92,11 @@ export class UsersService {
     }
 
     async grantAccess(userId: ObjectId, grants: string[]): Promise<UserEntity> {
-        const user = await this.usersRepository.grantAccess(userId, grants);
+        const user = await this.usersRepository.grantAccess(
+            userId,
+            grants,
+            new Date(),
+        );
 
         this.log.info(
             { botId: user.botId, userId, grants },

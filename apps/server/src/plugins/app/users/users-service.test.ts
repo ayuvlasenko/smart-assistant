@@ -23,12 +23,15 @@ void describe("UsersService", () => {
             });
         const usersService = app.getDecorator<UsersService>("usersService");
         const { user: banned } =
-            await usersRepository.findOneByTelegramIdOrCreate({
-                botId: testBotId,
-                telegramId: "987654901",
-                isBanned: true,
-                languageCode: "en",
-            });
+            await usersRepository.findOneByTelegramIdOrCreate(
+                {
+                    botId: testBotId,
+                    telegramId: "987654901",
+                    isBanned: true,
+                    languageCode: "en",
+                },
+                new Date(),
+            );
 
         const user = await usersService.grantAccess(banned._id, ["vip"]);
 
