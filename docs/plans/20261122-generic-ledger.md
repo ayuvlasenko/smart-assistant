@@ -77,7 +77,7 @@ await ledger.accumulate({ botId, period, legs, now }, tx);
 
 - `record` returns the entries and `isReplay`. `effectiveAt` is optional and equals `now` by default. The same reference with the same legs is a replay; with other legs it is an error.
 - `reverse` writes one `reversal` per original entry. On a unit without `allowNegative`, a reversal that would take a balance below zero fails with `LedgerInsufficientFundsError`; with `forgive: true` it writes the full reversal and a `forgiveness` entry that brings the balance back to zero. A forgiveness is never income. Reversing an unknown reference is an error.
-- `points.subscribe(handler)` registers a handler that runs inside the transaction for every movement of the unit: posting, reversal, forgiveness, accumulation. It gets the account, the entry, the balance and the income after the movement, and `tx`. A failed handler rolls the movement back. A replay calls no handler.
+- The ledger emits `ledger.moved` on the `eventEmitter` of the app, with `emitSerial`, inside the transaction, for every movement: posting, reversal, forgiveness, accumulation. A listener gets the account, the entry, the balance and the income after the movement, and `tx`, and keeps the movements of its unit with `unit.owns`. A failed listener rolls the movement back. A replay emits nothing.
 - Only `LedgerInsufficientFundsError` is a class in `ledger-errors.ts`. A wrong call throws a plain `Error`: an undeclared unit or kind, a zero or unsafe amount, a negative amount of an income kind, two legs with one account and kind, a missing or an unexpected scope, a reference posted with other legs.
 
 Reads:
@@ -101,7 +101,7 @@ Reads:
 2. Read the entries of the reference; return them on a replay.
 3. Sum the legs per account, read the accounts that end lower and throw `LedgerInsufficientFundsError` when a balance can't cover its sum. Nothing is written before this check, so a caller that catches the error keeps its transaction.
 4. Update each account with one `findOneAndUpdate` that changes `balance`, `totalIncome` and `version` and returns the document after the change, and insert its entry.
-5. Call the subscribers in the order of the legs.
+5. Emit `ledger.moved` for every entry, in the order of the legs.
 
 Two transactions on one account: the later one gets a write conflict and the driver runs its callback again. A local probe of the simplified path (one account update and one entry insert in `withTransaction`, MongoDB 7.0.43, one node of a replica set): 30 concurrent first credits to a new account all passed in 149 callback attempts; 40 concurrent debits of 10 from 300 gave 30 passes, 10 refusals, a balance of 0 and the numbers 1 to 60. So an account must not be shared by many users when every action of theirs touches it.
 
@@ -143,7 +143,7 @@ The driver retries for 120 s by default. The runner passes `timeoutMS` of 10 s: 
 
 - [x] Migration with both collections and their indexes.
 - [x] `ledger-account-entity.ts`, `ledger-entry-entity.ts`, `ledger-errors.ts`.
-- [x] `ledger-unit.ts`: the declaration, `leg`, `account`, `owns`, `subscribe`.
+- [x] `ledger-unit.ts`: the declaration, `leg`, `account`, `owns`; `ledger-events.ts`: the event `ledger.moved`.
 - [x] `ledger-repository.ts`: apply a movement, accumulate, the reads.
 - [x] `ledger-service.ts`: `unit`, `record`, `reverse`, `accumulate`, the reads, the check of a kind on read.
 - [x] `ledger-service.test.ts` covers: a posting with several legs, a refusal that leaves nothing, a replay, a conflict of legs, concurrent debits, one reference sent twice at once, a reversal with and without `forgive`, an accumulation over two periods, subscribers, `history` in both orders and over a period, `statement` with a late reversal, `balanceAt`, `sum`, an undeclared kind, an account of a second bot that is not found.

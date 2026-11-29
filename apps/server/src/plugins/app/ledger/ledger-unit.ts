@@ -1,7 +1,5 @@
-import { Transaction } from "../transactions-service.js";
 import { LedgerOwner } from "./ledger-account-entity.js";
 import { LedgerEntryEntity } from "./ledger-entry-entity.js";
-import { LedgerInsufficientFundsError } from "./ledger-errors.js";
 
 export interface LedgerKindDefinition {
     income?: boolean;
@@ -37,18 +35,6 @@ export interface LedgerLeg {
     kind: string;
 }
 
-export interface LedgerMovement<TKind extends string = string> {
-    account: LedgerAccount<TKind>;
-    entry: LedgerEntryEntity<TKind>;
-    balance: number;
-    totalIncome: number;
-}
-
-export type LedgerSubscriber<TKind extends string = string> = (
-    movement: LedgerMovement<TKind>,
-    tx: Transaction,
-) => Promise<void>;
-
 const unitNamePattern = /^[a-z][A-Za-z0-9]*\.[a-z][A-Za-z0-9]*$/;
 const kindNamePattern = /^[a-z][A-Za-z0-9]*$/;
 
@@ -57,7 +43,6 @@ export class LedgerUnit<TKind extends string = string> {
     readonly allowNegative: boolean;
     readonly scoped: boolean;
     private readonly kinds: Map<string, LedgerKindDefinition>;
-    private readonly subscribers: LedgerSubscriber[] = [];
 
     constructor(
         name: string,
@@ -112,26 +97,5 @@ export class LedgerUnit<TKind extends string = string> {
 
     findKind(kind: string): LedgerKindDefinition | undefined {
         return this.kinds.get(kind);
-    }
-
-    subscribe(subscriber: LedgerSubscriber<TKind>): void {
-        this.subscribers.push(subscriber as LedgerSubscriber);
-    }
-
-    async notify(movement: LedgerMovement, tx: Transaction): Promise<void> {
-        for (const subscriber of this.subscribers) {
-            try {
-                await subscriber(movement, tx);
-            } catch (err) {
-                if (err instanceof LedgerInsufficientFundsError) {
-                    throw new Error(
-                        `A subscriber of ledger unit "${this.name}" let the refusal of its own posting escape`,
-                        { cause: err },
-                    );
-                }
-
-                throw err;
-            }
-        }
     }
 }

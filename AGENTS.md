@@ -46,6 +46,8 @@ Call something a constraint only when an external system or a measurement sets i
 - The bot works in private chats only. Do not add group-specific behavior such as reply targets or forum topics.
 - Services are classes registered as Fastify decorators through `fastify-plugin` with explicit `dependencies`. Read them with `fastify.getDecorator<T>()`, and read the config with `fastify.getDecorator<Env>("config")`. Use module augmentation only for third-party plugin types, never for app-owned decorators.
 - A route file matches its parent directory name, such as `telegram/telegram.ts` for the prefix `/api/telegram`.
+- Let one domain react to another through `eventEmitter` and the event interface of `<domain>-events.ts`. Do not keep a list of callbacks or add a `subscribe` method of your own.
+- Emit an event that its listeners handle inside a transaction with `emitSerial`, and put `tx` into its payload. `emit` runs the listeners at once and wraps their errors in an `AggregateError`, so a write conflict in a listener would no longer repeat the transaction.
 - Count everything that an owner earns, spends or collects through `LedgerService`, and read `plugins/app/ledger/README.md` first. A reference names one event, so a second settlement of the same thing takes a new reference; a kind stays declared while the journal has its entries.
 
 ### Project structure

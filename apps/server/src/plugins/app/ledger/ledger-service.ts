@@ -1,3 +1,4 @@
+import Emittery from "emittery";
 import { FastifyInstance } from "fastify";
 import fp from "fastify-plugin";
 import { Page, PageRequest } from "../page.js";
@@ -12,6 +13,7 @@ import {
     LedgerReference,
 } from "./ledger-entry-entity.js";
 import { LedgerInsufficientFundsError } from "./ledger-errors.js";
+import { LedgerEvents } from "./ledger-events.js";
 import {
     LedgerApplied,
     LedgerHistoryRequest,
@@ -85,13 +87,16 @@ export class LedgerService {
     private readonly units = new Map<string, LedgerUnit>();
     private readonly ledgerRepository: LedgerRepository;
     private readonly transactions: TransactionsService<LedgerTransaction>;
+    private readonly eventEmitter: Emittery<LedgerEvents>;
 
     constructor(
         ledgerRepository: LedgerRepository,
         transactions: TransactionsService<LedgerTransaction>,
+        eventEmitter: Emittery<LedgerEvents>,
     ) {
         this.ledgerRepository = ledgerRepository;
         this.transactions = transactions;
+        this.eventEmitter = eventEmitter;
     }
 
     unit<const TKinds extends Record<string, LedgerKindDefinition>>(
@@ -533,11 +538,9 @@ export class LedgerService {
         tx: Transaction,
     ): Promise<void> {
         for (const { account, entry } of applied) {
-            const unit = this.readUnit(entry.unit);
-
-            await unit.notify(
-                {
-                    account: unit.account(
+            try {
+                await this.eventEmitter.emitSerial("ledger.moved", {
+                    account: this.readUnit(entry.unit).account(
                         account.botId,
                         account.owner,
                         account.scope ?? undefined,
@@ -545,9 +548,18 @@ export class LedgerService {
                     entry,
                     balance: account.balance,
                     totalIncome: account.totalIncome,
-                },
-                tx,
-            );
+                    tx,
+                });
+            } catch (err) {
+                if (err instanceof LedgerInsufficientFundsError) {
+                    throw new Error(
+                        'A listener of "ledger.moved" let the refusal of its own posting escape',
+                        { cause: err },
+                    );
+                }
+
+                throw err;
+            }
         }
     }
 
@@ -678,11 +690,12 @@ export default fp(
                 fastify.getDecorator<TransactionsService<LedgerTransaction>>(
                     "transactions",
                 ),
+                fastify.getDecorator<Emittery<LedgerEvents>>("eventEmitter"),
             ),
         );
     },
     {
         name: "ledger-service",
-        dependencies: ["ledger-repository", "transactions"],
+        dependencies: ["emittery", "ledger-repository", "transactions"],
     },
 );

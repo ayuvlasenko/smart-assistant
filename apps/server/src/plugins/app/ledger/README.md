@@ -37,7 +37,7 @@ const { balance } = await ledgerService.balance(
 | `record({ botId, reference, legs, now })`     | Applies every leg or none. See [One reference, one event](#one-reference-one-event)          |
 | `reverse({ botId, reference, now, forgive })` | Takes a posting back. See [Reversal and forgiveness](#reversal-and-forgiveness)              |
 | `accumulate({ botId, period, legs, now })`    | Adds small movements to one entry per period. See [Accumulation](#accumulation)              |
-| `unit.subscribe(handler)`                     | Runs a handler inside the transaction of every movement. See [Subscribers](#subscribers)     |
+| `eventEmitter.on("ledger.moved", listener)`   | Runs a listener inside the transaction of every movement. See [Listeners](#listeners)        |
 | `balance(account)`                            | `balance` and `totalIncome`; zeros for an account that has no movement yet                   |
 | `history(account, request)`                   | The entries in the order of writing. See [Two views of an account](#two-views-of-an-account) |
 | `statement(account, period, page)`            | The entries in the order they count for, with the balance after each                         |
@@ -115,7 +115,7 @@ Rules of use:
 3. It sums the legs per account, reads the account that ends lower and checks that 200 covers 150. Nothing is written before this check.
 4. `LedgerRepository.post` updates the account. The update returns it with `balance: 50` and `version: 1`.
 5. The repository inserts the entry with `sequence: 1` and `balanceAfter: 50`.
-6. The service calls the subscribers of the unit, and the transaction commits.
+6. The service emits `ledger.moved` for the entry, and the transaction commits.
 
 **Edge cases.**
 
@@ -215,26 +215,40 @@ The entry of 14:00 was written with `sequence: 0`. The second visit moved it to 
 - The balance of a statement line is a sum over the entries before it, and `history` over a period scans the entries of the account. Both grow with the journal of that account, not with the period.
 - A statement reads its opening balance, its closing balance and its lines in three queries. A movement that commits between them makes the three disagree until the next read.
 
-## Subscribers
+## Listeners
 
 **Problem.** A domain that counts something from movements, such as progress to a goal, would drift from the journal if it counted after the commit and the pod stopped in between.
 
-**Idea.** `unit.subscribe(handler)` registers a handler on start. The ledger calls it inside the transaction, after all entries of the call are written, once per entry, with the account, the entry, the `balance` and the `totalIncome` after it, and `tx`.
+**Idea.** The ledger emits `ledger.moved` on the `eventEmitter` of the app, inside the transaction, after all entries of the call are written, once per entry. A listener gets the account, the entry, the `balance` and the `totalIncome` after it, and `tx`. The event carries the movements of every unit, so a listener keeps its own with `unit.owns`:
+
+```ts
+eventEmitter.on("ledger.moved", async ({ data }) => {
+    if (!points.owns(data.entry)) {
+        return;
+    }
+
+    await progress.add(data.account.owner, data.entry, data.tx);
+});
+```
+
+**Data.** `LedgerEvents` in `ledger-events.ts`. Inside the `if`, `data.entry.kind` has the kinds of `points`; before it, the kind is a string.
 
 **Edge cases.**
 
-- An error that leaves a handler leaves the call as it is. The entries of the call are written by then, so the caller lets the error leave its transaction, which rolls the movement back. A bug in a handler stops every movement of the unit.
-- A write conflict in a handler is such an error: it keeps the label of MongoDB, and the transaction runs again.
-- The callback of a transaction can run several times. A handler writes to MongoDB with `tx` and hands everything else to `tx.afterCommit`.
-- A replay calls no handler.
-- A handler may record a posting of its own with `tx`. That posting calls the handlers again; the domain makes sure the chain ends. A handler that expects a refusal of its posting catches `LedgerInsufficientFundsError` itself. One that escapes the handler reaches the caller as a plain `Error`, `A subscriber of ledger unit "…" let the refusal of its own posting escape`, with the refusal as its `cause`: the caller must not take it for a refusal of its own call, which writes nothing.
+- The ledger emits with `emitSerial`: the listeners run one after another, and an error of a listener leaves the call as it is. `emit` would run them at once and wrap their errors in an `AggregateError`.
+- The entries of the call are written when a listener runs, so the caller lets an error of a listener leave its transaction, which rolls the movement back. A bug in a listener stops every movement.
+- A write conflict in a listener is such an error: it keeps the label of MongoDB, and the transaction runs again.
+- The callback of a transaction can run several times. A listener writes to MongoDB with `tx` and hands everything else to `tx.afterCommit`.
+- A replay emits nothing.
+- A listener may record a posting of its own with `tx`. That posting emits `ledger.moved` again, so a listener that forgets `unit.owns` can call itself without end. A listener that expects a refusal of its posting catches `LedgerInsufficientFundsError` itself. One that escapes the listener reaches the caller as a plain `Error`, `A listener of "ledger.moved" let the refusal of its own posting escape`, with the refusal as its `cause`: the caller must not take it for a refusal of its own call, which writes nothing.
 
 ## Files
 
 | File                       | Owns                                                                    | Section                                       |
 | -------------------------- | ----------------------------------------------------------------------- | --------------------------------------------- |
 | `ledger-service.ts`        | The public API, the checks of a call, replays, reversal and forgiveness | [How to use it](#how-to-use-it)               |
-| `ledger-unit.ts`           | A declared unit: its kinds, its typed legs and accounts, its handlers   | [Subscribers](#subscribers)                   |
+| `ledger-unit.ts`           | A declared unit: its kinds, its typed legs and accounts                 | [How to use it](#how-to-use-it)               |
+| `ledger-events.ts`         | The event `ledger.moved` and its payload                                | [Listeners](#listeners)                       |
 | `ledger-repository.ts`     | Both collections: a movement of a balance with its entry, the reads     | [Accounts and entries](#accounts-and-entries) |
 | `ledger-account-entity.ts` | The account document and its key                                        | [Accounts and entries](#accounts-and-entries) |
 | `ledger-entry-entity.ts`   | The four forms of an entry                                              | [Accounts and entries](#accounts-and-entries) |

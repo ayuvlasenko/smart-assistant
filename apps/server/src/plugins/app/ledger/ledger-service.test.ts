@@ -1,3 +1,4 @@
+import Emittery from "emittery";
 import Fastify from "fastify";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -7,6 +8,7 @@ import { TransactionsService } from "../transactions-service.js";
 import { LedgerAccountEntity, LedgerOwner } from "./ledger-account-entity.js";
 import { LedgerEntryEntity } from "./ledger-entry-entity.js";
 import { LedgerInsufficientFundsError } from "./ledger-errors.js";
+import { LedgerEvents } from "./ledger-events.js";
 import { LedgerRepository } from "./ledger-repository.js";
 import { LedgerService } from "./ledger-service.js";
 import { LedgerLeg } from "./ledger-unit.js";
@@ -1153,27 +1155,31 @@ void describe("LedgerService accumulate", () => {
     });
 });
 
-void describe("LedgerService subscribers", () => {
-    void it("calls a subscriber of the unit inside the transaction, with the balance after each movement", async () => {
-        const { ledger, points, items } = buildLedger();
+void describe("LedgerService listeners", () => {
+    void it("calls a listener inside the transaction, with the balance after each movement, and a unit tells its entries apart", async () => {
+        const { ledger, points, items, events } = buildLedger();
         const progress = testMongo.mongo.collection("progress");
         const seen: unknown[] = [];
 
-        points.subscribe(
-            async ({ account, entry, balance, totalIncome }, tx) => {
-                seen.push({
-                    owner: account.owner.id,
-                    type: entry.type,
-                    kind: entry.kind,
-                    balance,
-                    totalIncome,
-                });
-                await progress.insertOne(
-                    { owner: account.owner.id, amount: entry.amount },
-                    { session: tx.session },
-                );
-            },
-        );
+        events.on("ledger.moved", async ({ data }) => {
+            const { account, entry, balance, totalIncome, tx } = data;
+
+            if (!points.owns(entry)) {
+                return;
+            }
+
+            seen.push({
+                owner: account.owner.id,
+                type: entry.type,
+                kind: entry.kind,
+                balance,
+                totalIncome,
+            });
+            await progress.insertOne(
+                { owner: account.owner.id, amount: entry.amount },
+                { session: tx.session },
+            );
+        });
 
         await ledger.record({
             botId,
@@ -1237,8 +1243,8 @@ void describe("LedgerService subscribers", () => {
         assert.equal(await progress.countDocuments({}), 5);
     });
 
-    void it("rolls the movement back when a subscriber fails, and skips subscribers on a replay", async () => {
-        const { ledger, points } = buildLedger();
+    void it("rolls the movement back when a listener fails, and calls no listener on a replay", async () => {
+        const { ledger, points, events } = buildLedger();
         const progress = testMongo.mongo.collection("progress");
         const posting = {
             botId,
@@ -1249,19 +1255,19 @@ void describe("LedgerService subscribers", () => {
         let calls = 0;
         let isBroken = true;
 
-        points.subscribe(async (_movement, tx) => {
+        events.on("ledger.moved", async ({ data: { tx } }) => {
             calls += 1;
             await progress.insertOne({ call: calls }, { session: tx.session });
 
             if (isBroken) {
-                throw new Error("The subscriber failed");
+                throw new Error("The listener failed");
             }
         });
 
         await assert.rejects(
             ledger.record(posting),
             (err) =>
-                err instanceof Error && err.message === "The subscriber failed",
+                err instanceof Error && err.message === "The listener failed",
         );
 
         assert.equal(
@@ -1280,9 +1286,9 @@ void describe("LedgerService subscribers", () => {
     });
 });
 
-void describe("LedgerService subscribers that post", () => {
-    void it("fails the movement with its own error when the posting of a subscriber is refused", async () => {
-        const { ledger, points, items, transactions } = buildLedger();
+void describe("LedgerService listeners that post", () => {
+    void it("fails the movement with its own error when the posting of a listener is refused", async () => {
+        const { ledger, points, items, transactions, events } = buildLedger();
         const purchase = {
             botId,
             reference: { type: "purchase", id: "55" },
@@ -1290,7 +1296,11 @@ void describe("LedgerService subscribers that post", () => {
             now: monday,
         };
 
-        items.subscribe(async ({ account, entry }, tx) => {
+        events.on("ledger.moved", async ({ data: { account, entry, tx } }) => {
+            if (!items.owns(entry)) {
+                return;
+            }
+
             await ledger.record(
                 {
                     botId: account.botId,
@@ -1316,7 +1326,7 @@ void describe("LedgerService subscribers that post", () => {
             err instanceof Error &&
             !(err instanceof LedgerInsufficientFundsError) &&
             err.message ===
-                'A subscriber of ledger unit "shop.items" let the refusal of its own posting escape' &&
+                'A listener of "ledger.moved" let the refusal of its own posting escape' &&
             err.cause instanceof LedgerInsufficientFundsError;
 
         await assert.rejects(ledger.record(purchase), isSubscriberFailure);
@@ -1352,8 +1362,8 @@ void describe("LedgerService subscribers that post", () => {
         );
     });
 
-    void it("runs the movement again when a subscriber meets a write conflict", async () => {
-        const { ledger, points } = buildLedger();
+    void it("runs the movement again when a listener meets a write conflict", async () => {
+        const { ledger, points, events } = buildLedger();
         const progress = testMongo.mongo.collection<{
             owner: string;
             hits: number;
@@ -1361,7 +1371,7 @@ void describe("LedgerService subscribers that post", () => {
         let calls = 0;
 
         await progress.insertOne({ owner: "alice", hits: 0 });
-        points.subscribe(async (_movement, tx) => {
+        events.on("ledger.moved", async ({ data: { tx } }) => {
             calls += 1;
 
             if (calls === 1) {
@@ -1395,11 +1405,15 @@ void describe("LedgerService subscribers that post", () => {
         assert.equal(await entriesCount(), 1);
     });
 
-    void it("goes on when a subscriber catches the refusal of its own posting", async () => {
-        const { ledger, points, items } = buildLedger();
+    void it("goes on when a listener catches the refusal of its own posting", async () => {
+        const { ledger, points, items, events } = buildLedger();
         const refused: number[] = [];
 
-        items.subscribe(async ({ account, entry }, tx) => {
+        events.on("ledger.moved", async ({ data: { account, entry, tx } }) => {
+            if (!items.owns(entry)) {
+                return;
+            }
+
             try {
                 await ledger.record(
                     {
@@ -1693,7 +1707,11 @@ void describe("LedgerService reads", () => {
             now: monday,
         });
 
-        const later = new LedgerService(buildRepository(), buildTransactions());
+        const later = new LedgerService(
+            buildRepository(),
+            buildTransactions(),
+            new Emittery<LedgerEvents>(),
+        );
         const trimmed = later.unit("shop.points", { kinds: { gift: {} } });
         const message =
             /has the kind "legacy" that unit "shop.points" does not declare/;
@@ -1716,11 +1734,13 @@ void describe("LedgerService reads", () => {
 
 function buildLedger(pointsName = "shop.points") {
     const transactions = buildTransactions();
-    const ledger = new LedgerService(buildRepository(), transactions);
+    const events = new Emittery<LedgerEvents>();
+    const ledger = new LedgerService(buildRepository(), transactions, events);
 
     return {
         ledger,
         transactions,
+        events,
         points: ledger.unit(pointsName, {
             kinds: {
                 accrual: { income: true },
