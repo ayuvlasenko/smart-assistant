@@ -127,12 +127,15 @@ export class BotsService {
         }
 
         const { profile } = check;
-        const bot = await this.botsRepository.createIfMissing({
-            telegramId: profile.telegramId,
-            username: profile.username,
-            token: this.botsRegistry.encrypt(token),
-            createdBy: actor._id,
-        });
+        const bot = await this.botsRepository.createIfMissing(
+            {
+                telegramId: profile.telegramId,
+                username: profile.username,
+                token: this.botsRegistry.encrypt(token),
+                createdBy: actor._id,
+            },
+            new Date(),
+        );
 
         if (!bot) {
             return this.alreadyAdded(
@@ -178,7 +181,11 @@ export class BotsService {
             throw new Error(`Module "${module}" is not registered`);
         }
 
-        const bot = await this.botsRepository.toggleModule(botId, module);
+        const bot = await this.botsRepository.toggleModule(
+            botId,
+            module,
+            new Date(),
+        );
 
         if (!bot) {
             return null;
@@ -216,6 +223,7 @@ export class BotsService {
         const bot = await this.botsRepository.setStartModule(
             botId,
             module ?? undefined,
+            new Date(),
         );
 
         if (!bot) {
@@ -252,6 +260,7 @@ export class BotsService {
             profile.telegramId,
             this.botsRegistry.encrypt(token),
             profile.username,
+            new Date(),
         );
 
         if (!bot) {
@@ -307,6 +316,7 @@ export class BotsService {
                 profile.telegramId,
                 this.botsRegistry.encrypt(token),
                 profile.username,
+                new Date(),
             );
         } catch (err) {
             if (err instanceof BotTelegramIdTakenError) {
@@ -373,7 +383,7 @@ export class BotsService {
     async start(actor: UserEntity, botId: string): Promise<BotEntity | null> {
         await this.access.assert(actor, "update", "Bot");
 
-        const bot = await this.botsRepository.enable(botId);
+        const bot = await this.botsRepository.enable(botId, new Date());
 
         if (bot) {
             await this.botsConnector.connect(botId);

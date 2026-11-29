@@ -90,6 +90,7 @@ export class BotsRegistry {
         const { bot, previousTelegramId } =
             await this.botsRepository.ensureRoot(
                 telegramIdOfToken(this.rootToken),
+                new Date(),
             );
 
         this.startedRootId = bot._id;

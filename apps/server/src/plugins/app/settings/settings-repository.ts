@@ -1,6 +1,7 @@
 import { FastifyInstance } from "fastify";
 import fp from "fastify-plugin";
 import { Collection, Document, ObjectId } from "mongodb";
+import { updateStampStage } from "../../../entity.js";
 import { readMongoDb } from "../../external/mongo.js";
 import { SettingEntity } from "./setting-entity.js";
 
@@ -20,15 +21,9 @@ export class SettingsRepository {
         name: string,
         value: unknown,
         updatedBy: ObjectId,
+        now: Date,
     ): Promise<void> {
-        await this.settings.updateOne(
-            { botId, name },
-            {
-                $set: { value, updatedBy, updatedAt: new Date() },
-                $inc: { version: 1 },
-            },
-            { upsert: true },
-        );
+        await this.update(botId, name, updatedBy, { $literal: value }, now);
     }
 
     async toggleFlag(
@@ -36,10 +31,15 @@ export class SettingsRepository {
         name: string,
         defaultValue: boolean,
         updatedBy: ObjectId,
+        now: Date,
     ): Promise<unknown> {
-        return this.update(botId, name, updatedBy, {
-            $not: [{ $ifNull: ["$value", defaultValue] }],
-        });
+        return this.update(
+            botId,
+            name,
+            updatedBy,
+            { $not: [{ $ifNull: ["$value", defaultValue] }] },
+            now,
+        );
     }
 
     async toggleChoice(
@@ -48,18 +48,25 @@ export class SettingsRepository {
         choice: string,
         defaultValue: string[],
         updatedBy: ObjectId,
+        now: Date,
     ): Promise<unknown> {
         const current = {
             $cond: [{ $isArray: "$value" }, "$value", defaultValue],
         };
 
-        return this.update(botId, name, updatedBy, {
-            $cond: [
-                { $in: [choice, current] },
-                { $setDifference: [current, [choice]] },
-                { $concatArrays: [current, [choice]] },
-            ],
-        });
+        return this.update(
+            botId,
+            name,
+            updatedBy,
+            {
+                $cond: [
+                    { $in: [choice, current] },
+                    { $setDifference: [current, [choice]] },
+                    { $concatArrays: [current, [choice]] },
+                ],
+            },
+            now,
+        );
     }
 
     private async update(
@@ -67,19 +74,11 @@ export class SettingsRepository {
         name: string,
         updatedBy: ObjectId,
         value: Document,
+        now: Date,
     ): Promise<unknown> {
         const setting = await this.settings.findOneAndUpdate(
             { botId, name },
-            [
-                {
-                    $set: {
-                        value,
-                        updatedBy,
-                        updatedAt: "$$NOW",
-                        version: { $add: [{ $ifNull: ["$version", 0] }, 1] },
-                    },
-                },
-            ],
+            [{ $set: { value, updatedBy } }, updateStampStage(now)],
             { upsert: true, returnDocument: "after" },
         );
 

@@ -1,7 +1,7 @@
 import mongo, { FastifyMongodbOptions } from "@fastify/mongodb";
 import { FastifyInstance } from "fastify";
 import fp from "fastify-plugin";
-import { Db } from "mongodb";
+import { Db, MongoServerError } from "mongodb";
 import { Env } from "../../env.js";
 
 export const autoConfig = (fastify: FastifyInstance): FastifyMongodbOptions => {
@@ -20,6 +20,10 @@ export function readMongoDb(fastify: FastifyInstance): Db {
     }
 
     return fastify.mongo.db;
+}
+
+export function isDuplicateKeyError(err: unknown): boolean {
+    return err instanceof MongoServerError && err.code === 11000;
 }
 
 export default fp(mongo, {

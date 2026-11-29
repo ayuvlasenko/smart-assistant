@@ -115,7 +115,7 @@ export class InvitesService {
             return { status: "grantNotAllowed", grant: notAllowed };
         }
 
-        const invite = await this.insert(data);
+        const invite = await this.insert(data, new Date());
 
         this.log.info(
             {
@@ -153,15 +153,15 @@ export class InvitesService {
         actor: UserEntity,
         botId: string,
     ): Promise<InviteEntity> {
+        const now = new Date();
         const revoked = await this.invitesRepository.revokeBootstrapInvites(
             botId,
-            new Date(),
+            now,
         );
-        const invite = await this.insert({
-            botId,
-            grants: [adminGrant],
-            maxUses: 1,
-        });
+        const invite = await this.insert(
+            { botId, grants: [adminGrant], maxUses: 1 },
+            now,
+        );
 
         this.log.info(
             { botId, inviteId: invite._id, userId: actor._id, revoked },
@@ -322,11 +322,15 @@ export class InvitesService {
 
     private async insert(
         data: Omit<InviteData, "token">,
+        now: Date,
     ): Promise<InviteEntity> {
-        const invite = await this.invitesRepository.create({
-            token: randomBytes(inviteTokenBytes).toString("base64url"),
-            ...data,
-        });
+        const invite = await this.invitesRepository.create(
+            {
+                token: randomBytes(inviteTokenBytes).toString("base64url"),
+                ...data,
+            },
+            now,
+        );
 
         await this.eventEmitter.emit("invites.inviteChanged", {
             botId: invite.botId,
@@ -341,12 +345,10 @@ export class InvitesService {
         token: string,
         now: Date,
     ): Promise<InvitesBootstrap["invite"]> {
-        const isCreated = await this.invitesRepository.createIfMissing({
-            botId,
-            token,
-            grants: [adminGrant],
-            maxUses: 1,
-        });
+        const isCreated = await this.invitesRepository.createIfMissing(
+            { botId, token, grants: [adminGrant], maxUses: 1 },
+            now,
+        );
 
         if (isCreated) {
             return "created";

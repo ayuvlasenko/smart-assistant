@@ -46,6 +46,9 @@ Call something a constraint only when an external system or a measurement sets i
 - The bot works in private chats only. Do not add group-specific behavior such as reply targets or forum topics.
 - Services are classes registered as Fastify decorators through `fastify-plugin` with explicit `dependencies`. Read them with `fastify.getDecorator<T>()`, and read the config with `fastify.getDecorator<Env>("config")`. Use module augmentation only for third-party plugin types, never for app-owned decorators.
 - A route file matches its parent directory name, such as `telegram/telegram.ts` for the prefix `/api/telegram`.
+- Let one domain react to another through `eventEmitter` and the event interface of `<domain>-events.ts`. Do not keep a list of callbacks or add a `subscribe` method of your own.
+- Emit an event that its listeners handle inside a transaction with `emitSerial`, and put `tx` into its payload. `emit` runs the listeners at once and wraps their errors in an `AggregateError`, so a write conflict in a listener would no longer repeat the transaction.
+- Count everything that an owner earns, spends or collects through `LedgerService`; read `plugins/app/ledger/README.md` first.
 
 ### Project structure
 
@@ -53,6 +56,16 @@ Call something a constraint only when an external system or a measurement sets i
 - A service or repository file exports its class and registers it as a plugin with `export default fp(...)`. Only plugin files use `export default`; every other file uses named exports, because autoload loads any default-exported plugin.
 - Code that several domains share and that is not a domain itself stays at the top level of `plugins/app/`. `routes/` holds HTTP routes only.
 - The env schema and its `Env` type stay in `src/env.ts`. Every other schema, and the types built from it, lives in the file of the abstraction whose data it describes: the state, screens and button values of a scene in its scene file, the result of a service method in the service file. Other files import it from there.
+
+### Repositories
+
+- A repository owns one unit of consistency, not one collection: collections that never change apart share a repository.
+- A repository never reads the clock. Every method that writes takes `now` from its service, so one action puts one time into every document it changes.
+- Every entity extends `BaseEntity`. Take the stamp of a new document from `createdStamp`, wrap an update in `withUpdateStamp`, and end a pipeline update with `updateStampStage`, all from `src/entity.ts`. Never write `version`, `createdAt` or `updatedAt` by hand: an update without the stamp passes the types and the tests.
+- Call the driver directly. Do not add a base repository class or a wrapper over `Collection`.
+- Run writes that must land together in `transactions.run(name, callback)`, and pass its `tx` as the last argument to every repository and service call inside. A call without `tx` writes outside the transaction, and a test of that one call does not show it.
+- The callback of `transactions.run` runs again on a write conflict. Call nothing outside MongoDB in it: hand an event, a message or a metric to `tx.afterCommit`, which runs it once after the commit.
+- Let an error leave the callback of `transactions.run`. A caught error commits the writes that the failed call made before it; catch one only when the README of its domain says that it is thrown before any write, as `LedgerInsufficientFundsError` is.
 
 ### Files
 
@@ -110,6 +123,7 @@ Read `plugins/app/telegram/README.md` before you write bot code. These rules bre
 - Keep the pnpm version in `mise.toml` and in `packageManager` in sync. Put pnpm settings in `pnpm-workspace.yaml`; `.npmrc` keeps only the registry.
 - `mise.toml` loads environment variables from the root `.env` file. `DATABASE_URL` and `VALKEY_URL` are there for local integration tests and feature work; use them when needed, but do not print secret values. The tests load `apps/server/.env.test` over them, so a variable in that file never comes from the root `.env`.
 - Valkey must be 9.0 or newer, locally and in `TEST_VALKEY_URL` for CI: the Telegram session uses `HPEXPIRE`.
+- MongoDB must be a replica set, locally and in `TEST_DATABASE_URL` for CI: a transaction of `transactions.run` fails on a standalone server.
 - Production runs 2 to 4 pods; a preview runs one pod. Keep state that several updates share in Valkey or MongoDB, never in the memory of a pod: a preview does not show that mistake.
 - Preview resources keep their Valkey data in memory; production persists it and never evicts keys.
 - The liveness probe reads `/live`, which calls nothing outside the process and skips `@fastify/under-pressure` through `pressureExemptConfig`. `/status` checks MongoDB and Valkey and serves the startup and readiness probes. Never point liveness at a check of an external system: an outage then restarts every pod at once and fixes nothing.

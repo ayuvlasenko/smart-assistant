@@ -215,7 +215,11 @@ void describe("TelegramCommandMenus chat menus", () => {
         const older = telegramCommandMenus.refresh(await telegramBots.root());
 
         await entered.promise;
-        await botsRepository.setStartModule(botsRegistry.rootId, "ping");
+        await botsRepository.setStartModule(
+            botsRegistry.rootId,
+            "ping",
+            new Date(),
+        );
 
         const newer = telegramCommandMenus.refresh(await telegramBots.root());
 
@@ -244,7 +248,11 @@ void describe("TelegramCommandMenus chat menus", () => {
         });
         const snapshot = await telegramBots.root();
 
-        await botsRepository.setStartModule(botsRegistry.rootId, "ping");
+        await botsRepository.setStartModule(
+            botsRegistry.rootId,
+            "ping",
+            new Date(),
+        );
         await telegramCommandMenus.refresh(snapshot);
 
         assert.deepEqual(
@@ -404,7 +412,11 @@ void describe("TelegramCommandMenus chat menus", () => {
             ]);
 
         await telegramBotService.setUpOnStart();
-        await botsRepository.setStartModule(botsRegistry.rootId, "ping");
+        await botsRepository.setStartModule(
+            botsRegistry.rootId,
+            "ping",
+            new Date(),
+        );
         await telegramBotService.setUpOnStart();
 
         assert.deepEqual(readFirstCommands().slice(4), [
@@ -446,7 +458,11 @@ void describe("TelegramCommandMenus chat menus", () => {
                 call.arguments[0].commands.map(({ command }) => command),
             );
 
-        await botsRepository.setStartModule(botsRegistry.rootId, "ping");
+        await botsRepository.setStartModule(
+            botsRegistry.rootId,
+            "ping",
+            new Date(),
+        );
         await telegramBotService.setUpOnStart();
         await telegramCommandMenus.syncUser(user);
 

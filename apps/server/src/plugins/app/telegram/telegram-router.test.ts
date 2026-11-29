@@ -402,12 +402,15 @@ async function createUser(
     usersRepository: UsersRepository,
     telegramId: number,
 ): Promise<void> {
-    await usersRepository.findOneByTelegramIdOrCreate({
-        botId: testBotId,
-        telegramId: String(telegramId),
-        isBanned: false,
-        languageCode: "en",
-    });
+    await usersRepository.findOneByTelegramIdOrCreate(
+        {
+            botId: testBotId,
+            telegramId: String(telegramId),
+            isBanned: false,
+            languageCode: "en",
+        },
+        new Date(),
+    );
 }
 
 function buildCommandUpdate(telegramId: number, messageText: string) {

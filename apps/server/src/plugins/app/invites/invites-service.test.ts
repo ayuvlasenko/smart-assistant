@@ -263,12 +263,15 @@ void describe("InvitesService activate", () => {
         const bot = await buildBot(t);
         const invite = await createInvite(bot, { grants: [pingGrant] });
         const { user: stranger } =
-            await bot.usersRepository.findOneByTelegramIdOrCreate({
-                botId: "42",
-                telegramId: "987654716",
-                isBanned: true,
-                languageCode: "en",
-            });
+            await bot.usersRepository.findOneByTelegramIdOrCreate(
+                {
+                    botId: "42",
+                    telegramId: "987654716",
+                    isBanned: true,
+                    languageCode: "en",
+                },
+                new Date(),
+            );
 
         assert.deepEqual(
             await bot.invitesService.activate(stranger, invite.token),
@@ -283,12 +286,15 @@ void describe("InvitesService activate", () => {
     void it("keeps the invites of a bot away from the admin of another bot", async (t) => {
         const bot = await buildBot(t);
         const invite = await createInvite(bot, { grants: [pingGrant] });
-        const { user } = await bot.usersRepository.findOneByTelegramIdOrCreate({
-            botId: "42",
-            telegramId: "987654717",
-            isBanned: false,
-            languageCode: "en",
-        });
+        const { user } = await bot.usersRepository.findOneByTelegramIdOrCreate(
+            {
+                botId: "42",
+                telegramId: "987654717",
+                isBanned: false,
+                languageCode: "en",
+            },
+            new Date(),
+        );
         const otherAdmin = { ...user, grants: [adminGrant] };
 
         assert.deepEqual(
@@ -600,11 +606,14 @@ void describe("InvitesService bootstrap", () => {
     void it("reports a token that an invite of another bot holds as unusable", async (t) => {
         const bot = await buildBot(t);
 
-        await bot.invitesRepository.create({
-            botId: "another-bot",
-            token: "token-a",
-            grants: [pingGrant],
-        });
+        await bot.invitesRepository.create(
+            {
+                botId: "another-bot",
+                token: "token-a",
+                grants: [pingGrant],
+            },
+            new Date(),
+        );
 
         assert.deepEqual(
             await bot.invitesService.bootstrap(testBotId, "token-a"),
@@ -689,12 +698,15 @@ async function createUser(
     grants: string[],
     isBanned = false,
 ): Promise<UserEntity> {
-    const { user } = await bot.usersRepository.findOneByTelegramIdOrCreate({
-        botId: testBotId,
-        telegramId,
-        isBanned,
-        languageCode: "en",
-    });
+    const { user } = await bot.usersRepository.findOneByTelegramIdOrCreate(
+        {
+            botId: testBotId,
+            telegramId,
+            isBanned,
+            languageCode: "en",
+        },
+        new Date(),
+    );
 
     if (!grants.length) {
         return user;
@@ -712,9 +724,12 @@ function createInvite(
     data: Pick<InviteEntity, "grants"> &
         Partial<Pick<InviteEntity, "maxUses" | "expiresAt">>,
 ): Promise<InviteEntity> {
-    return bot.invitesRepository.create({
-        botId: testBotId,
-        token: new ObjectId().toHexString(),
-        ...data,
-    });
+    return bot.invitesRepository.create(
+        {
+            botId: testBotId,
+            token: new ObjectId().toHexString(),
+            ...data,
+        },
+        new Date(),
+    );
 }

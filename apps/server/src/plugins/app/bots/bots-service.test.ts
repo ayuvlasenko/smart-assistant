@@ -130,6 +130,7 @@ void describe("BotsService", () => {
                     "44",
                     bot.botsRegistry.encrypt(otherToken),
                     "child_44_bot",
+                    new Date(),
                 );
 
                 return profile;
@@ -245,15 +246,20 @@ void describe("BotsService", () => {
             buildTelegramPrivateChat({ id: 987657033 }),
         );
         const childId = await addChild(bot, actor);
-        const { user } = await bot.usersRepository.findOneByTelegramIdOrCreate({
-            botId: childId,
-            telegramId: "987657034",
-            isBanned: false,
-            languageCode: "en",
-        });
-        const childAdmin = await bot.usersRepository.grantAccess(user._id, [
-            adminGrant,
-        ]);
+        const { user } = await bot.usersRepository.findOneByTelegramIdOrCreate(
+            {
+                botId: childId,
+                telegramId: "987657034",
+                isBanned: false,
+                languageCode: "en",
+            },
+            new Date(),
+        );
+        const childAdmin = await bot.usersRepository.grantAccess(
+            user._id,
+            [adminGrant],
+            new Date(),
+        );
 
         await assert.rejects(bot.botsService.list(childAdmin), ForbiddenError);
         await assert.rejects(
