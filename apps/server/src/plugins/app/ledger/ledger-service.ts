@@ -78,14 +78,17 @@ export interface LedgerSum<TKind extends string = string> extends LedgerPeriod {
     kinds?: TKind[];
 }
 
+export type LedgerTransaction =
+    "ledger.record" | "ledger.reverse" | "ledger.accumulate";
+
 export class LedgerService {
     private readonly units = new Map<string, LedgerUnit>();
     private readonly ledgerRepository: LedgerRepository;
-    private readonly transactions: TransactionsService;
+    private readonly transactions: TransactionsService<LedgerTransaction>;
 
     constructor(
         ledgerRepository: LedgerRepository,
-        transactions: TransactionsService,
+        transactions: TransactionsService<LedgerTransaction>,
     ) {
         this.ledgerRepository = ledgerRepository;
         this.transactions = transactions;
@@ -672,7 +675,9 @@ export default fp(
             "ledgerService",
             new LedgerService(
                 fastify.getDecorator<LedgerRepository>("ledgerRepository"),
-                fastify.getDecorator<TransactionsService>("transactions"),
+                fastify.getDecorator<TransactionsService<LedgerTransaction>>(
+                    "transactions",
+                ),
             ),
         );
     },

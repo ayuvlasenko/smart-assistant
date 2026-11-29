@@ -18,7 +18,7 @@ export interface TransactionsOptions {
 
 const defaultTimeoutMilliseconds = 10_000;
 
-export class TransactionsService {
+export class TransactionsService<TName extends string = string> {
     private readonly attempts: Histogram<"name">;
     private readonly duration: Histogram<"name">;
     private readonly client: MongoClient;
@@ -51,7 +51,7 @@ export class TransactionsService {
     }
 
     async run<TResult>(
-        name: string,
+        name: TName,
         callback: (tx: Transaction) => Promise<TResult>,
     ): Promise<TResult> {
         const startedAt = performance.now();
