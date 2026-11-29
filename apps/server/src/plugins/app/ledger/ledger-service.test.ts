@@ -31,7 +31,7 @@ void describe("LedgerService record", () => {
         await ledger.record({
             botId,
             reference: { type: "order", id: "1" },
-            legs: [points.leg({ owner: alice, amount: 200, kind: "accrual" })],
+            legs: [points.leg({ owner: alice, amount: 200, kind: "reward" })],
             now: monday,
         });
 
@@ -39,7 +39,7 @@ void describe("LedgerService record", () => {
             botId,
             reference: { type: "purchase", id: "55" },
             legs: [
-                points.leg({ owner: alice, amount: -150, kind: "redemption" }),
+                points.leg({ owner: alice, amount: -150, kind: "purchase" }),
                 items.leg({ owner: alice, amount: 1, kind: "purchase" }),
             ],
             now: tuesday,
@@ -50,7 +50,7 @@ void describe("LedgerService record", () => {
             {
                 type: "posting",
                 unit: "shop.points",
-                kind: "redemption",
+                kind: "purchase",
                 amount: -150,
                 sequence: 1,
                 balanceAfter: 50,
@@ -77,9 +77,9 @@ void describe("LedgerService record", () => {
     void it("leaves nothing when one leg can't be covered", async () => {
         const { ledger, points, items } = buildLedger();
 
-        await accrue(
+        await seed(
             ledger,
-            points.leg({ owner: alice, amount: 100, kind: "accrual" }),
+            points.leg({ owner: alice, amount: 100, kind: "reward" }),
         );
 
         await assert.rejects(
@@ -91,7 +91,7 @@ void describe("LedgerService record", () => {
                     points.leg({
                         owner: alice,
                         amount: -150,
-                        kind: "redemption",
+                        kind: "purchase",
                     }),
                 ],
                 now: tuesday,
@@ -129,7 +129,7 @@ void describe("LedgerService record", () => {
                     points.leg({
                         owner: alice,
                         amount: fee,
-                        kind: "redemption",
+                        kind: "purchase",
                     }),
                     points.leg({ owner: alice, amount: gift, kind: "gift" }),
                 ],
@@ -168,14 +168,14 @@ void describe("LedgerService record", () => {
             reference: { type: "purchase", id: "55" },
             legs: [
                 items.leg({ owner: alice, amount: 1, kind: "purchase" }),
-                points.leg({ owner: alice, amount: -150, kind: "redemption" }),
+                points.leg({ owner: alice, amount: -150, kind: "purchase" }),
             ],
             now: tuesday,
         };
 
-        await accrue(
+        await seed(
             ledger,
-            points.leg({ owner: alice, amount: 100, kind: "accrual" }),
+            points.leg({ owner: alice, amount: 100, kind: "reward" }),
         );
         await transactions.run("order", async (tx) => {
             try {
@@ -202,7 +202,7 @@ void describe("LedgerService record", () => {
         await ledger.record({
             botId,
             reference: { type: "order", id: "2" },
-            legs: [points.leg({ owner: alice, amount: 50, kind: "accrual" })],
+            legs: [points.leg({ owner: alice, amount: 50, kind: "reward" })],
             now: tuesday,
         });
 
@@ -228,7 +228,7 @@ void describe("LedgerService record", () => {
                     points.leg({
                         owner: alice,
                         amount: -1,
-                        kind: "redemption",
+                        kind: "purchase",
                     }),
                 ],
                 now: monday,
@@ -242,7 +242,7 @@ void describe("LedgerService record", () => {
         const posting = {
             botId,
             reference: { type: "order", id: "1" },
-            legs: [points.leg({ owner: alice, amount: 200, kind: "accrual" })],
+            legs: [points.leg({ owner: alice, amount: 200, kind: "reward" })],
             now: monday,
         };
 
@@ -264,17 +264,17 @@ void describe("LedgerService record", () => {
         await ledger.record({
             botId,
             reference,
-            legs: [points.leg({ owner: alice, amount: 200, kind: "accrual" })],
+            legs: [points.leg({ owner: alice, amount: 200, kind: "reward" })],
             now: monday,
         });
 
         for (const legs of [
-            [points.leg({ owner: alice, amount: 400, kind: "accrual" })],
-            [points.leg({ owner: bob, amount: 200, kind: "accrual" })],
+            [points.leg({ owner: alice, amount: 400, kind: "reward" })],
+            [points.leg({ owner: bob, amount: 200, kind: "reward" })],
             [points.leg({ owner: alice, amount: 200, kind: "gift" })],
             [
-                points.leg({ owner: alice, amount: 200, kind: "accrual" }),
-                points.leg({ owner: bob, amount: 200, kind: "accrual" }),
+                points.leg({ owner: alice, amount: 200, kind: "reward" }),
+                points.leg({ owner: bob, amount: 200, kind: "reward" }),
             ],
         ]) {
             await assert.rejects(
@@ -300,7 +300,7 @@ void describe("LedgerService record", () => {
             botId,
             reference: { type: "order", id: "1" },
             legs: [
-                points.leg({ owner: alice, amount: 200, kind: "accrual" }),
+                points.leg({ owner: alice, amount: 200, kind: "reward" }),
                 points.leg({ owner: alice, amount: 50, kind: "gift" }),
             ],
             now: monday,
@@ -309,7 +309,7 @@ void describe("LedgerService record", () => {
             botId,
             reference: { type: "purchase", id: "55" },
             legs: [
-                points.leg({ owner: alice, amount: -100, kind: "redemption" }),
+                points.leg({ owner: alice, amount: -100, kind: "purchase" }),
             ],
             now: tuesday,
         });
@@ -331,8 +331,8 @@ void describe("LedgerService record", () => {
             [[{ ...leg, amount: 1.5 }], /whole number other than zero/],
             [[{ ...leg, amount: 2 ** 53 }], /whole number other than zero/],
             [
-                [points.leg({ owner: alice, amount: -5, kind: "accrual" })],
-                /Income kind "accrual" .* takes a positive amount/,
+                [points.leg({ owner: alice, amount: -5, kind: "reward" })],
+                /Income kind "reward" .* takes a positive amount/,
             ],
             [[leg, leg], /one account and one kind/],
             [
@@ -364,11 +364,11 @@ void describe("LedgerService record", () => {
 
         assert.equal(await entriesCount(), 0);
         assert.throws(
-            () => ledger.unit("shop.points", { kinds: { gift: {} } }),
+            () => ledger.unit("shop.points", { kinds: ["gift"] }),
             /Ledger unit "shop.points" is already declared/,
         );
         assert.throws(
-            () => ledger.unit("points", { kinds: { gift: {} } }),
+            () => ledger.unit("points", { kinds: ["gift"] }),
             /must be named <domain>.<name>/,
         );
     });
@@ -376,9 +376,9 @@ void describe("LedgerService record", () => {
     void it("never takes a balance below zero when debits arrive at once", async () => {
         const { ledger, points } = buildLedger();
 
-        await accrue(
+        await seed(
             ledger,
-            points.leg({ owner: alice, amount: 300, kind: "accrual" }),
+            points.leg({ owner: alice, amount: 300, kind: "reward" }),
         );
 
         const results = await Promise.allSettled(
@@ -390,7 +390,7 @@ void describe("LedgerService record", () => {
                         points.leg({
                             owner: alice,
                             amount: -10,
-                            kind: "redemption",
+                            kind: "purchase",
                         }),
                     ],
                     now: tuesday,
@@ -426,7 +426,7 @@ void describe("LedgerService record", () => {
         const posting = {
             botId,
             reference: { type: "order", id: "1" },
-            legs: [points.leg({ owner: alice, amount: 200, kind: "accrual" })],
+            legs: [points.leg({ owner: alice, amount: 200, kind: "reward" })],
             now: monday,
         };
 
@@ -456,7 +456,7 @@ void describe("LedgerService record", () => {
                             points.leg({
                                 owner: alice,
                                 amount: 200,
-                                kind: "accrual",
+                                kind: "reward",
                             }),
                         ],
                         now: monday,
@@ -529,7 +529,7 @@ void describe("LedgerService record", () => {
         const { ledger, points } = buildLedger();
         const reference = { type: "order", id: "1" };
         const legs = [
-            points.leg({ owner: alice, amount: 200, kind: "accrual" }),
+            points.leg({ owner: alice, amount: 200, kind: "reward" }),
         ];
 
         await ledger.record({ botId, reference, legs, now: monday });
@@ -556,7 +556,7 @@ void describe("LedgerService record", () => {
         const posted = await ledger.record({
             botId: "bot-b",
             reference,
-            legs: [points.leg({ owner: alice, amount: 7, kind: "accrual" })],
+            legs: [points.leg({ owner: alice, amount: 7, kind: "reward" })],
             now: monday,
         });
 
@@ -574,16 +574,16 @@ void describe("LedgerService reverse", () => {
         const { ledger, points, items } = buildLedger();
         const reference = { type: "purchase", id: "55" };
 
-        await accrue(
+        await seed(
             ledger,
-            points.leg({ owner: alice, amount: 200, kind: "accrual" }),
+            points.leg({ owner: alice, amount: 200, kind: "reward" }),
         );
 
         const { entries: posted } = await ledger.record({
             botId,
             reference,
             legs: [
-                points.leg({ owner: alice, amount: -150, kind: "redemption" }),
+                points.leg({ owner: alice, amount: -150, kind: "purchase" }),
                 items.leg({ owner: alice, amount: 1, kind: "purchase" }),
             ],
             now: tuesday,
@@ -606,7 +606,7 @@ void describe("LedgerService reverse", () => {
                 {
                     type: "reversal",
                     unit: "shop.points",
-                    kind: "redemption",
+                    kind: "purchase",
                     amount: 150,
                     sequence: 2,
                     balanceAfter: 200,
@@ -637,7 +637,7 @@ void describe("LedgerService reverse", () => {
             botId,
             reference,
             legs: [
-                points.leg({ owner: alice, amount: 200, kind: "accrual" }),
+                points.leg({ owner: alice, amount: 200, kind: "reward" }),
                 points.leg({ owner: alice, amount: 50, kind: "gift" }),
             ],
             now: monday,
@@ -657,7 +657,7 @@ void describe("LedgerService reverse", () => {
         await ledger.record({
             botId,
             reference,
-            legs: [points.leg({ owner: alice, amount: 200, kind: "accrual" })],
+            legs: [points.leg({ owner: alice, amount: 200, kind: "reward" })],
             now: monday,
         });
 
@@ -687,7 +687,7 @@ void describe("LedgerService reverse", () => {
                 botId,
                 reference,
                 legs: [
-                    points.leg({ owner: alice, amount: 300, kind: "accrual" }),
+                    points.leg({ owner: alice, amount: 300, kind: "reward" }),
                 ],
                 now: thursday,
             }),
@@ -708,14 +708,14 @@ void describe("LedgerService reverse", () => {
         await ledger.record({
             botId,
             reference,
-            legs: [points.leg({ owner: alice, amount: 250, kind: "accrual" })],
+            legs: [points.leg({ owner: alice, amount: 250, kind: "reward" })],
             now: monday,
         });
         await ledger.record({
             botId,
             reference: { type: "purchase", id: "55" },
             legs: [
-                points.leg({ owner: alice, amount: -250, kind: "redemption" }),
+                points.leg({ owner: alice, amount: -250, kind: "purchase" }),
             ],
             now: tuesday,
         });
@@ -746,7 +746,7 @@ void describe("LedgerService reverse", () => {
                 {
                     type: "reversal",
                     unit: "shop.points",
-                    kind: "accrual",
+                    kind: "reward",
                     amount: -250,
                     sequence: 3,
                     balanceAfter: -150,
@@ -756,7 +756,7 @@ void describe("LedgerService reverse", () => {
                 {
                     type: "forgiveness",
                     unit: "shop.points",
-                    kind: "accrual",
+                    kind: "reward",
                     amount: 150,
                     sequence: 4,
                     balanceAfter: 0,
@@ -791,8 +791,8 @@ void describe("LedgerService reverse", () => {
             botId,
             reference,
             legs: [
-                points.leg({ owner: alice, amount: 250, kind: "accrual" }),
-                points.leg({ owner: alice, amount: -100, kind: "redemption" }),
+                points.leg({ owner: alice, amount: 250, kind: "reward" }),
+                points.leg({ owner: alice, amount: -100, kind: "purchase" }),
             ],
             now: monday,
         });
@@ -835,8 +835,8 @@ void describe("LedgerService reverse", () => {
             botId,
             reference,
             legs: [
-                points.leg({ owner: alice, amount: 100, kind: "accrual" }),
-                points.leg({ owner: alice, amount: -100, kind: "redemption" }),
+                points.leg({ owner: alice, amount: 100, kind: "reward" }),
+                points.leg({ owner: alice, amount: -100, kind: "purchase" }),
             ],
             now: monday,
         });
@@ -868,7 +868,7 @@ void describe("LedgerService reverse", () => {
             botId,
             reference,
             legs: [
-                points.leg({ owner: alice, amount: 250, kind: "accrual" }),
+                points.leg({ owner: alice, amount: 250, kind: "reward" }),
                 points.leg({ owner: alice, amount: 50, kind: "gift" }),
                 points.leg({ owner: bob, amount: 10, kind: "gift" }),
             ],
@@ -878,7 +878,7 @@ void describe("LedgerService reverse", () => {
             botId,
             reference: { type: "purchase", id: "55" },
             legs: [
-                points.leg({ owner: alice, amount: -280, kind: "redemption" }),
+                points.leg({ owner: alice, amount: -280, kind: "purchase" }),
             ],
             now: tuesday,
         });
@@ -907,7 +907,7 @@ void describe("LedgerService reverse", () => {
                 entry.type !== "accumulation" && entry.leg,
             ]),
             [
-                ["reversal", "accrual", -250, -230, 0],
+                ["reversal", "reward", -250, -230, 0],
                 ["reversal", "gift", -50, -280, 1],
                 ["reversal", "gift", -10, 0, 2],
                 ["forgiveness", "gift", 280, 0, 1],
@@ -930,15 +930,15 @@ void describe("LedgerService reverse", () => {
                 now: tuesday,
             });
 
-        await accrue(
+        await seed(
             ledger,
-            points.leg({ owner: alice, amount: 150, kind: "accrual" }),
+            points.leg({ owner: alice, amount: 150, kind: "reward" }),
         );
         await ledger.record({
             botId,
             reference,
             legs: [
-                points.leg({ owner: alice, amount: -150, kind: "redemption" }),
+                points.leg({ owner: alice, amount: -150, kind: "purchase" }),
                 items.leg({ owner: alice, amount: 1, kind: "purchase" }),
             ],
             now: monday,
@@ -1032,7 +1032,7 @@ void describe("LedgerService accumulate", () => {
         await ledger.record({
             botId,
             reference: { type: "order", id: "1" },
-            legs: [points.leg({ owner: alice, amount: 200, kind: "accrual" })],
+            legs: [points.leg({ owner: alice, amount: 200, kind: "reward" })],
             now: new Date("2026-11-02T14:10:00.000Z"),
         });
         await visit(hour, 7, "2026-11-02T14:20:00.000Z");
@@ -1073,7 +1073,7 @@ void describe("LedgerService accumulate", () => {
                 {
                     type: "posting",
                     unit: "shop.points",
-                    kind: "accrual",
+                    kind: "reward",
                     amount: 200,
                     sequence: 1,
                     balanceAfter: 205,
@@ -1096,7 +1096,7 @@ void describe("LedgerService accumulate", () => {
         const post = (
             id: string,
             amount: number,
-            kind: "accrual" | "redemption",
+            kind: "reward" | "purchase",
         ) =>
             ledger.record({
                 botId,
@@ -1113,14 +1113,14 @@ void describe("LedgerService accumulate", () => {
             });
         const message = /left the range of whole numbers/;
 
-        await post("1", most, "accrual");
-        await assert.rejects(post("2", 2, "accrual"), message);
+        await post("1", most, "reward");
+        await assert.rejects(post("2", 2, "reward"), message);
 
-        await post("3", -most, "redemption");
-        await assert.rejects(post("4", 2, "accrual"), message);
+        await post("3", -most, "purchase");
+        await assert.rejects(post("4", 2, "reward"), message);
 
         await give(most);
-        await post("5", -most, "redemption");
+        await post("5", -most, "purchase");
         await assert.rejects(give(2), message);
 
         assert.deepEqual(await ledger.balance(points.account(botId, alice)), {
@@ -1135,15 +1135,13 @@ void describe("LedgerService accumulate", () => {
             ledger.accumulate({
                 botId,
                 period: monday,
-                legs: [
-                    points.leg({ owner: alice, amount, kind: "redemption" }),
-                ],
+                legs: [points.leg({ owner: alice, amount, kind: "purchase" })],
                 now: monday,
             });
 
-        await accrue(
+        await seed(
             ledger,
-            points.leg({ owner: alice, amount: 10, kind: "accrual" }),
+            points.leg({ owner: alice, amount: 10, kind: "reward" }),
         );
         await spend(-6);
 
@@ -1185,7 +1183,7 @@ void describe("LedgerService listeners", () => {
             botId,
             reference: { type: "order", id: "1" },
             legs: [
-                points.leg({ owner: alice, amount: 200, kind: "accrual" }),
+                points.leg({ owner: alice, amount: 200, kind: "reward" }),
                 points.leg({ owner: alice, amount: 50, kind: "gift" }),
                 items.leg({ owner: alice, amount: 1, kind: "purchase" }),
             ],
@@ -1207,7 +1205,7 @@ void describe("LedgerService listeners", () => {
             {
                 owner: "alice",
                 type: "posting",
-                kind: "accrual",
+                kind: "reward",
                 balance: 200,
                 totalIncome: 200,
             },
@@ -1228,7 +1226,7 @@ void describe("LedgerService listeners", () => {
             {
                 owner: "alice",
                 type: "reversal",
-                kind: "accrual",
+                kind: "reward",
                 balance: 53,
                 totalIncome: 3,
             },
@@ -1249,7 +1247,7 @@ void describe("LedgerService listeners", () => {
         const posting = {
             botId,
             reference: { type: "order", id: "1" },
-            legs: [points.leg({ owner: alice, amount: 200, kind: "accrual" })],
+            legs: [points.leg({ owner: alice, amount: 200, kind: "reward" })],
             now: monday,
         };
         let calls = 0;
@@ -1309,7 +1307,7 @@ void describe("LedgerService listeners that post", () => {
                         points.leg({
                             owner: account.owner,
                             amount: -150,
-                            kind: "redemption",
+                            kind: "purchase",
                         }),
                     ],
                     now: entry.createdAt,
@@ -1317,9 +1315,9 @@ void describe("LedgerService listeners that post", () => {
                 tx,
             );
         });
-        await accrue(
+        await seed(
             ledger,
-            points.leg({ owner: alice, amount: 100, kind: "accrual" }),
+            points.leg({ owner: alice, amount: 100, kind: "reward" }),
         );
 
         const isSubscriberFailure = (err: unknown) =>
@@ -1347,7 +1345,7 @@ void describe("LedgerService listeners that post", () => {
         await ledger.record({
             botId,
             reference: { type: "order", id: "2" },
-            legs: [points.leg({ owner: alice, amount: 50, kind: "accrual" })],
+            legs: [points.leg({ owner: alice, amount: 50, kind: "reward" })],
             now: monday,
         });
         await ledger.record(purchase);
@@ -1391,7 +1389,7 @@ void describe("LedgerService listeners that post", () => {
         const { isReplay } = await ledger.record({
             botId,
             reference: { type: "order", id: "1" },
-            legs: [points.leg({ owner: alice, amount: 200, kind: "accrual" })],
+            legs: [points.leg({ owner: alice, amount: 200, kind: "reward" })],
             now: monday,
         });
 
@@ -1423,7 +1421,7 @@ void describe("LedgerService listeners that post", () => {
                             points.leg({
                                 owner: account.owner,
                                 amount: -150,
-                                kind: "redemption",
+                                kind: "purchase",
                             }),
                         ],
                         now: entry.createdAt,
@@ -1469,7 +1467,7 @@ void describe("LedgerService reads", () => {
                     points.leg({
                         owner: alice,
                         amount: index + 1,
-                        kind: "accrual",
+                        kind: "reward",
                     }),
                 ],
                 now,
@@ -1520,15 +1518,13 @@ void describe("LedgerService reads", () => {
         await ledger.record({
             botId,
             reference: reward,
-            legs: [points.leg({ owner: alice, amount: 250, kind: "accrual" })],
+            legs: [points.leg({ owner: alice, amount: 250, kind: "reward" })],
             now: monday,
         });
         await ledger.record({
             botId,
             reference: { type: "purchase", id: "55" },
-            legs: [
-                points.leg({ owner: alice, amount: -50, kind: "redemption" }),
-            ],
+            legs: [points.leg({ owner: alice, amount: -50, kind: "purchase" })],
             now: tuesday,
         });
         await ledger.reverse({ botId, reference: reward, now: thursday });
@@ -1609,12 +1605,12 @@ void describe("LedgerService reads", () => {
 
         await post(
             "1",
-            points.leg({ owner: alice, amount: 200, kind: "accrual" }),
+            points.leg({ owner: alice, amount: 200, kind: "reward" }),
             monday,
         );
         await post(
             "2",
-            points.leg({ owner: bob, amount: 70, kind: "accrual" }),
+            points.leg({ owner: bob, amount: 70, kind: "reward" }),
             tuesday,
         );
         await post(
@@ -1624,12 +1620,12 @@ void describe("LedgerService reads", () => {
         );
         await post(
             "4",
-            points.leg({ owner: alice, amount: -20, kind: "redemption" }),
+            points.leg({ owner: alice, amount: -20, kind: "purchase" }),
             thursday,
         );
         await post(
             "5",
-            points.leg({ owner: alice, amount: 9, kind: "accrual" }),
+            points.leg({ owner: alice, amount: 9, kind: "reward" }),
             friday,
         );
 
@@ -1643,7 +1639,7 @@ void describe("LedgerService reads", () => {
                 unit: points,
                 from: monday,
                 to: friday,
-                kinds: ["accrual"],
+                kinds: ["reward"],
             }),
             270,
         );
@@ -1652,7 +1648,7 @@ void describe("LedgerService reads", () => {
                 botId,
                 unit: points,
                 from: tuesday,
-                kinds: ["accrual", "gift"],
+                kinds: ["reward", "gift"],
             }),
             109,
         );
@@ -1662,15 +1658,15 @@ void describe("LedgerService reads", () => {
         const { ledger, points, items } = buildLedger();
         const reference = { type: "purchase", id: "55" };
 
-        await accrue(
+        await seed(
             ledger,
-            points.leg({ owner: alice, amount: 200, kind: "accrual" }),
+            points.leg({ owner: alice, amount: 200, kind: "reward" }),
         );
         await ledger.record({
             botId,
             reference,
             legs: [
-                points.leg({ owner: alice, amount: -150, kind: "redemption" }),
+                points.leg({ owner: alice, amount: -150, kind: "purchase" }),
                 items.leg({ owner: alice, amount: 1, kind: "purchase" }),
             ],
             now: tuesday,
@@ -1678,13 +1674,12 @@ void describe("LedgerService reads", () => {
         await ledger.reverse({ botId, reference, now: thursday });
 
         const entries = await ledger.findPosting(botId, reference);
-        const kinds: (
-            "accrual" | "gift" | "redemption" | "visit" | "legacy"
-        )[] = entries
-            .filter((entry) => points.owns(entry))
-            .map(({ kind }) => kind);
+        const kinds: ("reward" | "gift" | "purchase" | "visit" | "legacy")[] =
+            entries
+                .filter((entry) => points.owns(entry))
+                .map(({ kind }) => kind);
 
-        assert.deepEqual(kinds, ["redemption", "redemption"]);
+        assert.deepEqual(kinds, ["purchase", "purchase"]);
         assert.deepEqual(
             entries.map(({ type, unit }) => [type, unit]),
             [
@@ -1712,7 +1707,7 @@ void describe("LedgerService reads", () => {
             buildTransactions(),
             new Emittery<LedgerEvents>(),
         );
-        const trimmed = later.unit("shop.points", { kinds: { gift: {} } });
+        const trimmed = later.unit("shop.points", { kinds: ["gift"] });
         const message =
             /has the kind "legacy" that unit "shop.points" does not declare/;
 
@@ -1742,22 +1737,17 @@ function buildLedger(pointsName = "shop.points") {
         transactions,
         events,
         points: ledger.unit(pointsName, {
-            kinds: {
-                accrual: { income: true },
-                visit: { income: true },
-                gift: {},
-                redemption: {},
-                legacy: {},
-            },
+            kinds: ["reward", "visit", "gift", "purchase", "legacy"],
+            income: ["reward", "visit"],
         }),
-        items: ledger.unit("shop.items", { kinds: { purchase: {} } }),
+        items: ledger.unit("shop.items", { kinds: ["purchase"] }),
         credit: ledger.unit("shop.credit", {
             allowNegative: true,
-            kinds: { loan: {}, fee: {} },
+            kinds: ["loan", "fee"],
         }),
         wallets: ledger.unit("shop.wallets", {
             scoped: true,
-            kinds: { deposit: {} },
+            kinds: ["deposit"],
         }),
     };
 }
@@ -1777,7 +1767,7 @@ function buildTransactions(): TransactionsService {
     );
 }
 
-async function accrue(ledger: LedgerService, leg: LedgerLeg): Promise<void> {
+async function seed(ledger: LedgerService, leg: LedgerLeg): Promise<void> {
     await ledger.record({
         botId,
         reference: { type: "order", id: `seed-${leg.owner.id}` },

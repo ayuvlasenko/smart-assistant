@@ -24,7 +24,6 @@ import {
 } from "./ledger-repository.js";
 import {
     LedgerAccount,
-    LedgerKindDefinition,
     LedgerLeg,
     LedgerUnit,
     LedgerUnitDefinition,
@@ -99,15 +98,15 @@ export class LedgerService {
         this.eventEmitter = eventEmitter;
     }
 
-    unit<const TKinds extends Record<string, LedgerKindDefinition>>(
+    unit<const TKind extends string>(
         name: string,
-        definition: LedgerUnitDefinition<TKinds>,
-    ): LedgerUnit<keyof TKinds & string> {
+        definition: LedgerUnitDefinition<TKind>,
+    ): LedgerUnit<TKind> {
         if (this.units.has(name)) {
             throw new Error(`Ledger unit "${name}" is already declared`);
         }
 
-        const unit = new LedgerUnit<keyof TKinds & string>(name, definition);
+        const unit = new LedgerUnit(name, definition);
 
         this.units.set(name, unit);
 
@@ -400,9 +399,8 @@ export class LedgerService {
 
     private planLeg(botId: string, leg: LedgerLeg): LedgerMovementData {
         const unit = this.readUnit(leg.unit);
-        const kind = unit.findKind(leg.kind);
 
-        if (!kind) {
+        if (!unit.declares(leg.kind)) {
             throw new Error(
                 `Ledger unit "${unit.name}" does not declare the kind "${leg.kind}"`,
             );
@@ -414,7 +412,9 @@ export class LedgerService {
             );
         }
 
-        if (kind.income && leg.amount < 0) {
+        const isIncome = unit.isIncome(leg.kind);
+
+        if (isIncome && leg.amount < 0) {
             throw new Error(
                 `Income kind "${leg.kind}" of ledger unit "${unit.name}" takes a positive amount`,
             );
@@ -424,7 +424,7 @@ export class LedgerService {
             account: this.readKey(unit.account(botId, leg.owner, leg.scope)),
             kind: leg.kind,
             amount: leg.amount,
-            isIncome: kind.income ?? false,
+            isIncome,
         };
     }
 
@@ -637,7 +637,7 @@ export class LedgerService {
         entries: LedgerEntryEntity[],
     ): LedgerEntryEntity<TKind>[] {
         return entries.map((entry) => {
-            if (!unit.owns(entry) || !unit.findKind(entry.kind)) {
+            if (!unit.owns(entry) || !unit.declares(entry.kind)) {
                 throw new Error(
                     `Ledger entry ${entry._id.toHexString()} has the kind "${entry.kind}" that unit "${unit.name}" does not declare`,
                 );

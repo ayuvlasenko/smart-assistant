@@ -10,18 +10,19 @@ The ledger keeps balances and a journal of their movements for any other domain.
 
 ## How to use it
 
-Declare a unit once, on start, in the service of the domain that owns it. The name is `<domain>.<name>`. A kind names the reason of a movement; `income: true` makes its amounts count in `totalIncome` of the account.
+Declare a unit once, on start, in the service of the domain that owns it. The name is `<domain>.<name>`. A kind names the reason of a movement. The amounts of a kind listed in `income` count in `totalIncome` of the account; the amounts of every other kind move only the balance.
 
 ```ts
 const points = ledgerService.unit("shop.points", {
-    kinds: { accrual: { income: true }, redemption: {} },
+    kinds: ["reward", "gift", "purchase"],
+    income: ["reward"],
 });
 const owner = { type: "user", id: user._id.toHexString() };
 
 await ledgerService.record({
     botId: user.botId,
     reference: { type: "purchase", id: purchaseId },
-    legs: [points.leg({ owner, amount: -150, kind: "redemption" })],
+    legs: [points.leg({ owner, amount: -150, kind: "purchase" })],
     now,
 });
 
@@ -30,7 +31,7 @@ const { balance } = await ledgerService.balance(
 );
 ```
 
-`points` is typed with its kinds, so `kind: "redemtion"` does not compile. An amount is a whole number in the smallest unit, positive for a credit and negative for a debit.
+`points` is typed with its kinds, so `kind: "purchas"` does not compile, and neither does a kind in `income` that `kinds` does not list. An amount is a whole number in the smallest unit, positive for a credit and negative for a debit.
 
 | Call                                          | What it does                                                                                 |
 | --------------------------------------------- | -------------------------------------------------------------------------------------------- |
@@ -84,7 +85,7 @@ Rules of use:
     "botId": "6741c2f09a3b5d0012e4a7c1",
     "accountId": "6741d0…",
     "unit": "shop.points",
-    "kind": "redemption",
+    "kind": "purchase",
     "type": "posting",
     "reference": { "type": "purchase", "id": "55" },
     "leg": 0,

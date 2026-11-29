@@ -19,7 +19,7 @@ Left out on purpose: reconciliation of a balance with its journal, a scheduler, 
 
 - **Amount.** A whole number in the smallest unit, checked with `Number.isSafeInteger`. A balance that leaves the safe range after a movement fails the movement.
 - **Signed entries, no double entry.** A leg is an account, a signed amount and a kind. Nothing forces the legs of a posting to sum to zero.
-- **Unit.** Declared in code by the consumer on start, `ledger.unit("<domain>.<name>", { kinds, allowNegative, scoped })`. The call returns a typed `LedgerUnit`. A kind may carry `income: true`.
+- **Unit.** Declared in code by the consumer on start, `ledger.unit("<domain>.<name>", { kinds, income, allowNegative, scoped })`. The call returns a typed `LedgerUnit`. `kinds` lists the kinds, and `income` names those of them that count as income.
 - **Account.** `botId`, `owner: { type, id }` (two strings the ledger never parses), `unit`, an optional `scope`. It stores `balance`, `totalIncome` and `version`, the number of its last movement. The first credit creates it; a missing account reads as zero.
 - **Reference.** `{ type, id }` names one event. One reference gets one posting and at most one reversal. A consumer that settles the same thing again uses a new reference, such as `task-reward:<taskId>:<revision>`.
 - **Two times.** `effectiveAt` is the moment a movement counts for; a reversal and a forgiveness take it from the original. `createdAt` and `updatedAt` of `BaseEntity` are the moment of the write; there is no separate `recordedAt`.
@@ -59,14 +59,15 @@ An accumulation merges many small movements of one account and one kind into one
 
 ```ts
 const points = ledger.unit("shop.points", {
-    kinds: { accrual: { income: true }, redemption: {} },
+    kinds: ["reward", "gift", "purchase"],
+    income: ["reward"],
 });
 
 await ledger.record(
     {
         botId,
         reference: { type: "purchase", id },
-        legs: [points.leg({ owner, amount: -150, kind: "redemption" })],
+        legs: [points.leg({ owner, amount: -150, kind: "purchase" })],
         now,
     },
     tx,
@@ -147,7 +148,7 @@ The driver retries for 120 s by default. The runner passes `timeoutMS` of 10 s: 
 - [x] `ledger-repository.ts`: apply a movement, accumulate, the reads.
 - [x] `ledger-service.ts`: `unit`, `record`, `reverse`, `accumulate`, the reads, the check of a kind on read.
 - [x] `ledger-service.test.ts` covers: a posting with several legs, a refusal that leaves nothing, a replay, a conflict of legs, concurrent debits, one reference sent twice at once, a reversal with and without `forgive`, an accumulation over two periods, subscribers, `history` in both orders and over a period, `statement` with a late reversal, `balanceAt`, `sum`, an undeclared kind, an account of a second bot that is not found.
-- [x] `plugins/app/ledger/README.md`, following the `write-docs` skill, with neutral examples: the unit `points`, the kinds `accrual` and `redemption`.
+- [x] `plugins/app/ledger/README.md`, following the `write-docs` skill, with neutral examples: the unit `points`, the kinds `reward`, `gift` and `purchase`.
 
 ### 4. Backlog
 
