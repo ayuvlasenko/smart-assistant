@@ -19,6 +19,7 @@ export interface TelegramBot {
     id: string;
     telegramId: string;
     startModule?: string;
+    menuButtonModule?: string;
     api: TelegramApiClient;
 }
 
@@ -87,6 +88,7 @@ export class TelegramBots {
             id: bot.id,
             telegramId: bot.telegramId,
             startModule: bot.startModule,
+            menuButtonModule: bot.menuButtonModule,
             api: client.api,
         };
     }

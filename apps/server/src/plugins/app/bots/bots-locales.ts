@@ -35,6 +35,13 @@ const en = {
     startModuleText:
         "Pick a module of the bot that has a start screen. A user who can't open it gets the welcome message.",
     startWelcomeButton: "Welcome message",
+    menuButtonLabel: "Menu button",
+    menuButtonCommands: "commands",
+    menuButtonButton: "📱 Menu button",
+    menuButtonTitle: "The menu button of {{bot}}",
+    menuButtonText:
+        "The button next to the message field. Pick a module to open its web app with it, for every user of the bot, or leave the list of commands.",
+    menuButtonCommandsButton: "Commands",
     ownerInviteTitle: "Owner link of {{bot}}",
     ownerInviteText:
         "Send this link to the owner of the bot. The first user who opens it becomes an admin of the bot. The link works once.",
@@ -95,6 +102,13 @@ export const botsLocales: Locales<typeof en> = {
         startModuleText:
             "Виберіть модуль бота, який має стартовий екран. Користувач, який не може його відкрити, отримає вітальне повідомлення.",
         startWelcomeButton: "Вітальне повідомлення",
+        menuButtonLabel: "Кнопка меню",
+        menuButtonCommands: "команди",
+        menuButtonButton: "📱 Кнопка меню",
+        menuButtonTitle: "Кнопка меню в {{bot}}",
+        menuButtonText:
+            "Кнопка біля поля повідомлення. Виберіть модуль, щоб вона відкривала його вебзастосунок для кожного користувача бота, або залиште список команд.",
+        menuButtonCommandsButton: "Команди",
         ownerInviteTitle: "Посилання власника {{bot}}",
         ownerInviteText:
             "Надішліть це посилання власнику бота. Перший користувач, який його відкриє, стане адміністратором бота. Посилання працює один раз.",
@@ -154,6 +168,13 @@ export const botsLocales: Locales<typeof en> = {
         startModuleText:
             "Выберите модуль бота, у которого есть стартовый экран. Пользователь, который не может его открыть, получит приветствие.",
         startWelcomeButton: "Приветствие",
+        menuButtonLabel: "Кнопка меню",
+        menuButtonCommands: "команды",
+        menuButtonButton: "📱 Кнопка меню",
+        menuButtonTitle: "Кнопка меню в {{bot}}",
+        menuButtonText:
+            "Кнопка рядом с полем сообщения. Выберите модуль, чтобы она открывала его веб-приложение у каждого пользователя бота, или оставьте список команд.",
+        menuButtonCommandsButton: "Команды",
         ownerInviteTitle: "Ссылка владельца {{bot}}",
         ownerInviteText:
             "Отправьте эту ссылку владельцу бота. Первый пользователь, который её откроет, станет администратором бота. Ссылка работает один раз.",

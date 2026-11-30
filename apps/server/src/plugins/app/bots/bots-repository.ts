@@ -106,18 +106,14 @@ export class BotsRepository {
                                 { $concatArrays: ["$modules", [module]] },
                             ],
                         },
-                        startModule: {
-                            $cond: [
-                                {
-                                    $and: [
-                                        { $in: [module, "$modules"] },
-                                        { $eq: ["$startModule", module] },
-                                    ],
-                                },
-                                "$$REMOVE",
-                                "$startModule",
-                            ],
-                        },
+                        startModule: keepUnlessTurnedOff(
+                            "$startModule",
+                            module,
+                        ),
+                        menuButtonModule: keepUnlessTurnedOff(
+                            "$menuButtonModule",
+                            module,
+                        ),
                     },
                 },
                 updateStampStage(now),
@@ -138,6 +134,26 @@ export class BotsRepository {
         return this.update(
             { _id, modules: startModule },
             { $set: { startModule } },
+            now,
+        );
+    }
+
+    setMenuButtonModule(
+        _id: string,
+        menuButtonModule: string | undefined,
+        now: Date,
+    ): Promise<BotEntity | null> {
+        if (menuButtonModule === undefined) {
+            return this.update(
+                { _id },
+                { $unset: { menuButtonModule: "" } },
+                now,
+            );
+        }
+
+        return this.update(
+            { _id, modules: menuButtonModule },
+            { $set: { menuButtonModule } },
             now,
         );
     }
@@ -198,7 +214,14 @@ export class BotsRepository {
         filter: Filter<BotEntity>,
         change:
             | { $set: Partial<BotEntity> }
-            | { $unset: Partial<Record<"disabledAt" | "startModule", "">> },
+            | {
+                  $unset: Partial<
+                      Record<
+                          "disabledAt" | "menuButtonModule" | "startModule",
+                          ""
+                      >
+                  >;
+              },
         now: Date,
     ): Promise<BotEntity | null> {
         return this.bots.findOneAndUpdate(
@@ -231,6 +254,16 @@ export class BotsRepository {
 
         return bot;
     }
+}
+
+function keepUnlessTurnedOff(field: string, module: string) {
+    return {
+        $cond: [
+            { $and: [{ $in: [module, "$modules"] }, { $eq: [field, module] }] },
+            "$$REMOVE",
+            field,
+        ],
+    };
 }
 
 export default fp(

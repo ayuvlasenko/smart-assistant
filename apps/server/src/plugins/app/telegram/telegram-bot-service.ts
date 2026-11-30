@@ -15,6 +15,7 @@ import {
     TelegramDeepLink,
 } from "./telegram-deep-links.js";
 import { TelegramApiError, unwrapTelegramResponse } from "./telegram-errors.js";
+import { TelegramMenuButtons } from "./telegram-menu-buttons.js";
 import { telegramWebhookSecret } from "./telegram-webhook-secret.js";
 
 type TelegramBotConfig = Pick<
@@ -71,6 +72,7 @@ export class TelegramBotService {
     private readonly log: FastifyBaseLogger;
     private readonly telegramBots: TelegramBots;
     private readonly telegramCommandMenus: TelegramCommandMenus;
+    private readonly telegramMenuButtons: TelegramMenuButtons;
     private readonly cache: CacheService;
     private readonly lockService: LockService;
     private readonly config: TelegramBotConfig;
@@ -79,6 +81,7 @@ export class TelegramBotService {
         log: FastifyBaseLogger,
         telegramBots: TelegramBots,
         telegramCommandMenus: TelegramCommandMenus,
+        telegramMenuButtons: TelegramMenuButtons,
         cache: CacheService,
         lockService: LockService,
         config: TelegramBotConfig,
@@ -86,6 +89,7 @@ export class TelegramBotService {
         this.log = log;
         this.telegramBots = telegramBots;
         this.telegramCommandMenus = telegramCommandMenus;
+        this.telegramMenuButtons = telegramMenuButtons;
         this.cache = cache;
         this.lockService = lockService;
         this.config = config;
@@ -102,6 +106,7 @@ export class TelegramBotService {
         for (const bot of await this.listBotsOnStart()) {
             await this.setWebhookOnStart(bot);
             await this.syncCommandMenusOnStart(bot);
+            await this.syncMenuButtonOnStart(bot);
         }
     }
 
@@ -235,6 +240,17 @@ export class TelegramBotService {
         }
     }
 
+    private async syncMenuButtonOnStart(bot: TelegramBot): Promise<void> {
+        try {
+            await this.telegramMenuButtons.syncBot(bot);
+        } catch (err) {
+            this.log.error(
+                { err, botId: bot.id },
+                "Failed to set the menu button of a bot on start",
+            );
+        }
+    }
+
     private async refreshWebhook(
         bot: TelegramBot,
     ): Promise<TelegramBotWebhook> {
@@ -242,6 +258,7 @@ export class TelegramBotService {
         const webhookUrl = await this.setWebhook(bot);
 
         await this.telegramCommandMenus.refresh(bot);
+        await this.telegramMenuButtons.refresh(bot);
 
         return { botId: bot.id, status: "refreshed", webhookUrl, botUrl };
     }
@@ -277,6 +294,7 @@ export default fp(
             appLogger.child({ module: "telegram" }),
             fastify.getDecorator<TelegramBots>("telegramBots"),
             fastify.getDecorator<TelegramCommandMenus>("telegramCommandMenus"),
+            fastify.getDecorator<TelegramMenuButtons>("telegramMenuButtons"),
             fastify.getDecorator<CacheService>("cache"),
             fastify.getDecorator<LockService>("lockService"),
             fastify.getDecorator<Env>("config"),
@@ -297,6 +315,7 @@ export default fp(
             "lock-service",
             "telegram-bots",
             "telegram-command-menus",
+            "telegram-menu-buttons",
         ],
     },
 );

@@ -28,6 +28,7 @@ export interface TelegramApiServiceMock extends TelegramApiClient {
     answerCallbackQuery: Mock<TelegramApiClient["answerCallbackQuery"]>;
     setMyCommands: Mock<TelegramApiClient["setMyCommands"]>;
     deleteMyCommands: Mock<TelegramApiClient["deleteMyCommands"]>;
+    setChatMenuButton: Mock<TelegramApiClient["setChatMenuButton"]>;
     editMessageReplyMarkup: Mock<TelegramApiClient["editMessageReplyMarkup"]>;
     deleteMessages: Mock<TelegramApiClient["deleteMessages"]>;
     deleteMessage: Mock<TelegramApiClient["deleteMessage"]>;
@@ -80,6 +81,7 @@ export function buildTelegramApiServiceMock({
         answerCallbackQuery: t.mock.fn(async () => buildTelegramTrueResponse()),
         setMyCommands: t.mock.fn(async () => buildTelegramTrueResponse()),
         deleteMyCommands: t.mock.fn(async () => buildTelegramTrueResponse()),
+        setChatMenuButton: t.mock.fn(async () => buildTelegramTrueResponse()),
         editMessageReplyMarkup: t.mock.fn(async () =>
             buildTelegramTrueResponse(),
         ),

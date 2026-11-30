@@ -17,6 +17,7 @@ export interface RegisteredBot {
     token: string;
     modules: readonly string[];
     startModule?: string;
+    menuButtonModule?: string;
 }
 
 export const botsModule = "bots";
@@ -125,6 +126,7 @@ export class BotsRegistry {
                 token: this.rootToken,
                 modules: this.listModules(bot),
                 startModule: bot.startModule,
+                menuButtonModule: bot.menuButtonModule,
             };
         }
 
@@ -149,6 +151,7 @@ export class BotsRegistry {
                   token,
                   modules: bot.modules,
                   startModule: bot.startModule,
+                  menuButtonModule: bot.menuButtonModule,
               }
             : undefined;
     }

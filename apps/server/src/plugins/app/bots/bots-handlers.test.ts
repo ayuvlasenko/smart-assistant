@@ -15,6 +15,10 @@ import {
 } from "../../../test/telegram-fixtures.js";
 import { buildUserEntity } from "../../../test/user-fixtures.js";
 import { adminGrant } from "../access/access-service.js";
+import clickerHandlersPlugin, {
+    clickerModule,
+} from "../clicker/clicker-handlers.js";
+import { clickerLocales } from "../clicker/clicker-locales.js";
 import pingHandlersPlugin from "../ping/ping-handlers.js";
 import { pingLocales } from "../ping/ping-locales.js";
 import pokerHandlersPlugin, {
@@ -243,6 +247,65 @@ void describe("/bots", () => {
         assert.equal(
             (await bot.botsService.setStartModule(actor, childId, "poker"))
                 ?.startModule,
+            undefined,
+        );
+    });
+
+    void it("picks the menu button of a bot and gives the commands back when the module is turned off", async (t) => {
+        const bot = await buildBot(t, { plugins: [clickerHandlersPlugin] });
+        const admin = buildTelegramPrivateChat({ id: 987657025 });
+        const actor = await allowAdmin(bot, admin);
+        const childId = await addChild(bot, actor);
+        const clickerTitle = clickerLocales.en.section;
+        const readButtons = () =>
+            bot.childApis
+                .get("42")
+                ?.setChatMenuButton.mock.calls.map(
+                    ({ arguments: [args] }) => args.menu_button,
+                );
+
+        await bot.botsService.toggleModule(actor, childId, clickerModule);
+        await bot.sendText(admin, "/bots");
+        await bot.pressButton(admin, childLabel);
+        await bot.pressButton(admin, en.menuButtonButton);
+
+        assert.deepEqual(await bot.readButtonLabels(admin.id), [
+            `⚪ ${clickerTitle}`,
+            `🔘 ${en.menuButtonCommandsButton}`,
+            en.backButton,
+        ]);
+        assert.deepEqual(readButtons(), []);
+
+        await bot.pressButton(admin, `⚪ ${clickerTitle}`);
+        await bot.pressButton(admin, `🔘 ${clickerTitle}`);
+
+        assert.equal(
+            (await bot.telegramBots.find(childId))?.menuButtonModule,
+            clickerModule,
+        );
+        assert.deepEqual(readButtons(), [
+            {
+                type: "web_app",
+                text: clickerLocales.en.menuButton,
+                web_app: { url: "https://foo.bar/clicker/?bot=42" },
+            },
+        ]);
+
+        await bot.botsService.toggleModule(actor, childId, clickerModule);
+
+        assert.equal(
+            (await bot.telegramBots.find(childId))?.menuButtonModule,
+            undefined,
+        );
+        assert.deepEqual(readButtons()?.at(-1), { type: "commands" });
+        assert.equal(
+            (
+                await bot.botsService.setMenuButtonModule(
+                    actor,
+                    childId,
+                    clickerModule,
+                )
+            )?.menuButtonModule,
             undefined,
         );
     });

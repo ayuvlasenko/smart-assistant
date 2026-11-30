@@ -96,6 +96,15 @@ export class BotsService {
         );
     }
 
+    listMenuButtonModules(bot: BotEntity): AccessSection[] {
+        const withMenuButton = this.botsConnector.listMenuButtonModules();
+
+        return this.listModules().filter(
+            ({ name }) =>
+                bot.modules.includes(name) && withMenuButton.includes(name),
+        );
+    }
+
     async list(actor: UserEntity): Promise<BotEntity[]> {
         await this.access.assert(actor, "read", "Bot");
 
@@ -181,6 +190,7 @@ export class BotsService {
             throw new Error(`Module "${module}" is not registered`);
         }
 
+        const previous = await this.botsRepository.findOneById(botId);
         const bot = await this.botsRepository.toggleModule(
             botId,
             module,
@@ -191,6 +201,11 @@ export class BotsService {
             return null;
         }
         await this.botsConnector.refreshCommands(botId);
+
+        if (previous?.menuButtonModule !== bot.menuButtonModule) {
+            await this.botsConnector.applyMenuButton(botId);
+        }
+
         this.log.info(
             { botId, modules: bot.modules, userId: actor._id },
             "Bot modules changed",
@@ -234,6 +249,50 @@ export class BotsService {
         this.log.info(
             { botId, startModule: bot.startModule, userId: actor._id },
             "Bot start module changed",
+        );
+        await this.emitChanged(botId);
+
+        return bot;
+    }
+
+    async setMenuButtonModule(
+        actor: UserEntity,
+        botId: string,
+        module: string | null,
+    ): Promise<BotEntity | null> {
+        await this.access.assert(actor, "update", "Bot");
+
+        const current = await this.botsRepository.findOneById(botId);
+
+        if (
+            !current ||
+            module === (current.menuButtonModule ?? null) ||
+            (module !== null &&
+                !this.listMenuButtonModules(current).some(
+                    ({ name }) => name === module,
+                ))
+        ) {
+            return current;
+        }
+
+        const bot = await this.botsRepository.setMenuButtonModule(
+            botId,
+            module ?? undefined,
+            new Date(),
+        );
+
+        if (!bot) {
+            return this.botsRepository.findOneById(botId);
+        }
+
+        await this.botsConnector.applyMenuButton(botId);
+        this.log.info(
+            {
+                botId,
+                menuButtonModule: bot.menuButtonModule,
+                userId: actor._id,
+            },
+            "Bot menu button changed",
         );
         await this.emitChanged(botId);
 

@@ -16,6 +16,7 @@ The [Mini Apps documentation](https://core.telegram.org/bots/webapps) of Telegra
 - Telegram gives the page `initData` once, when the page opens: a query string with the user, `auth_date` and `hash`. `auth_date` is the time when the page was opened, and the string never changes while the page lives.
 - `hash` is the HMAC-SHA-256 of the other fields, sorted by name and joined as `name=value` lines. Its key is the HMAC-SHA-256 of the bot token with the key `WebAppData`. So only Telegram and the server of the bot can sign init data, and the check needs the token of the bot.
 - Init data does not name the bot. The server has to learn from somewhere else which token to check it with.
+- A Main Mini App, its preview media and a direct link `t.me/<bot>/<app>` are set only in @BotFather. The Bot API sets only the menu button, see [Bots](../bots/README.md#the-menu-button).
 - Telegram Web opens a Mini App in an iframe. A cookie of the page is a third-party cookie there, and Safari blocks those.
 
 The WebSocket API of a browser sets one more: `new WebSocket(url)` sends no custom header, so a token can travel only in the URL or in a message.

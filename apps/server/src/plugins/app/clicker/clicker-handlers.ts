@@ -3,6 +3,7 @@ import fp from "fastify-plugin";
 import { Env } from "../../../env.js";
 import { AccessService } from "../access/access-service.js";
 import { I18nService } from "../i18n-service.js";
+import { TelegramMenuButtons } from "../telegram/telegram-menu-buttons.js";
 import { TelegramRouter } from "../telegram/telegram-router.js";
 import {
     TelegramStartEntries,
@@ -79,6 +80,13 @@ export default fp(
                 description: (t) => t("clicker:command"),
                 guard: canPlay,
             });
+        fastify
+            .getDecorator<TelegramMenuButtons>("telegramMenuButtons")
+            .register(clickerModule, {
+                text: (t) => t("clicker:menuButton"),
+                url: (bot) =>
+                    resolveWebappUrl(config, clickerModule, bot.telegramId),
+            });
     },
     {
         name: "clicker-handlers",
@@ -86,6 +94,7 @@ export default fp(
             "@fastify/env",
             "access-service",
             "i18n-service",
+            "telegram-menu-buttons",
             "telegram-router",
             "telegram-start-entries",
         ],

@@ -15,6 +15,7 @@ export interface BotEntity extends Omit<BaseEntity, "_id"> {
     token?: EncryptedBotToken;
     modules: string[];
     startModule?: string;
+    menuButtonModule?: string;
     createdBy?: ObjectId;
     disabledAt?: Date;
 }
