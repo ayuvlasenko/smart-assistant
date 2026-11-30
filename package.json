@@ -22,6 +22,7 @@
     "format": "pnpm format:md && prettier --write \"scripts/**/*.js\" && eslint --fix \"scripts/**/*.js\" && pnpm -r format",
     "lint:md": "prettier --check \"**/*.md\"",
     "format:md": "prettier --write \"**/*.md\"",
+    "typecheck": "pnpm -r typecheck",
     "test": "node --test \"scripts/**/*.test.js\" && pnpm -r test"
   },
   "devDependencies": {
