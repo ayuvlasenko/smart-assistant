@@ -5,6 +5,7 @@ import { TestContext } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import serviceApp, { options } from "../app.js";
 import { Env } from "../env.js";
+import { WebappSocketTimeouts } from "../plugins/app/webapp/webapp-socket-connection.js";
 import { valkeyKeyPrefixOf } from "../plugins/external/kv-valkey.js";
 import { buildTestMongo } from "./mongo.js";
 import {
@@ -20,6 +21,7 @@ interface BuildOptions {
     logger?: FastifyServerOptions["logger"];
     telegramApiService?: TelegramApiServiceMock;
     environment?: Env["ENVIRONMENT"];
+    webappSocketTimeouts?: Partial<WebappSocketTimeouts>;
 }
 
 export async function buildTestApp({ t, ...opts }: BuildOptions) {
@@ -57,6 +59,7 @@ export async function buildTestApp({ t, ...opts }: BuildOptions) {
     app.register(fp(serviceApp), {
         telegramApiFactory: () => telegramApiService,
         database: databaseName,
+        webappSocketTimeouts: opts.webappSocketTimeouts,
     });
 
     await withEnv(

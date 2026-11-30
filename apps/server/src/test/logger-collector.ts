@@ -2,6 +2,7 @@ import { Writable } from "node:stream";
 
 export interface LoggerEntry {
     blocked?: number;
+    code?: number;
     botId?: string;
     botTelegramId?: string;
     failed?: number;
