@@ -8,6 +8,8 @@ Run all commands from the project root:
 pnpm --filter server dev        # Build TypeScript and restart src/server.ts on every change
 pnpm --filter server build      # Compile TypeScript only
 pnpm --filter server typecheck  # Run full TypeScript checks, including tests and fixtures
+pnpm --filter clicker dev       # Serve the clicker page with Vite; /api goes to the local server
+pnpm typecheck                  # Run the TypeScript checks of every workspace
 pnpm test                       # Run all tests: root scripts and every workspace
 pnpm --filter server test       # Run server tests
 pnpm lint                       # Run the lint checks of CI: Markdown, Prettier and ESLint
@@ -25,7 +27,7 @@ pnpm --filter server exec node --import tsx --import ./src/test/load-test-env.ts
 
 Manage MongoDB migrations with `pnpm --filter server migrate:create|migrate:up|migrate:down|migrate:status`. CI runs the migrations of a branch before it starts the new pods, and a preview runs them on the shared dev database. So the old pods, and the other previews, work with the migrated data until they are replaced: write a migration that the old code survives, or say in the commit message what the old code does meanwhile. `lockTtl` in `apps/server/migrate-mongo-config.js` equals `migration.activeDeadlineSeconds` in `deploy/migration/values.yaml`, 300 s: change both together, or a slow migration loses its lock while it still runs.
 
-Before a commit, run `pnpm format`, then `pnpm --filter server typecheck`, `pnpm lint` and `pnpm test`; CI runs the same three checks. Lint does not replace typecheck: `build` excludes tests and `src/test/`.
+Before a commit, run `pnpm format`, then `pnpm typecheck`, `pnpm lint` and `pnpm test`; CI runs the same three checks. Lint does not replace typecheck: `build` of the server excludes tests and `src/test/`, and `build` of the clicker checks no types.
 
 Write commit messages in English as Conventional Commits: `feat:`, `fix:`, `refactor:`, `docs:`, `chore:`.
 
@@ -34,6 +36,7 @@ After the first push of a pull request, wait for the CI `deploy` job with `gh pr
 ## Documentation
 
 - Before you change a domain, read its `README.md` if it has one.
+- `apps/clicker/README.md`: the page of the clicker Mini App, its reconnect and how it is served.
 - `docs/backlog/`: known problems that are not being fixed now, one file per item.
 
 Keep a README in line with the code you change. A README explains how a mechanism works and why; this file keeps only the rules. Follow the `write-docs` skill in `.agents/skills/` when you write or restructure documentation.
@@ -98,6 +101,15 @@ Read `plugins/app/telegram/README.md` before you write bot code. These rules bre
 - Register the access section of a feature domain as a module, `access.register(section, { subjects })`, so a bot can turn it off; a section without it is on in every bot. See [Modules](apps/server/src/plugins/app/access/README.md#modules).
 - Declare the access subjects of a domain next to its entity and take a typed view with `accessService.subjects<M>()`; do not augment a shared interface with `declare module`. Put a `guard` on every entry point, read lists through `access.accessibleBy` in the query, and check every write in the service with `access.assert` on the loaded document wrapped in `subject(name, document)`, never on the subject name. `plugins/app/access/README.md` explains why.
 
+### Web apps
+
+Read `plugins/app/webapp/README.md` before you add a route or a socket for a Mini App page.
+
+- Put the guard of the domain on every route and socket of a page: a session only names the user. A banned user and a user without the grant get a session too.
+- Accept a socket with `webappSockets.accept` before any `await` in the handler, and send its token as the first message, never in the URL.
+- Never log init data or a session token: each signs the user in until it expires.
+- Build the URL of a page with `resolveWebappUrl`, never by hand: the origin differs between production, a preview and local work.
+
 ## Rules
 
 - Recommend the design that is right for the architecture, not the one that is cheapest to build. State the cost as a fact for the decision, never as the reason for it; mention a cheaper workaround only as a trade-off.
@@ -128,6 +140,8 @@ Read `plugins/app/telegram/README.md` before you write bot code. These rules bre
 - Preview resources keep their Valkey data in memory; production persists it and never evicts keys.
 - The liveness probe reads `/live`, which calls nothing outside the process and skips `@fastify/under-pressure` through `pressureExemptConfig`. `/status` checks MongoDB and Valkey and serves the startup and readiness probes. Never point liveness at a check of an external system: an outage then restarts every pod at once and fixes nothing.
 - Every resource prefixes its Valkey keys with `smart-assistant:<RESOURCE_NAME>:` through the `keyPrefix` option in `kv-valkey.ts`, so preview resources share `valkey-dev` safely. Code passes keys without the prefix; only `SCAN` patterns and the keys it returns carry the full key.
+- `server.dockerfile` and `clicker.dockerfile` each copy the `package.json` of every workspace: pnpm refuses `--frozen-lockfile` when a project of the lockfile is missing. A new workspace needs a `COPY` line in both.
+- `apps/clicker/sws.toml` sets the `Content-Security-Policy` of the clicker page. A new origin for a script, an image, a font or a socket needs an entry there: the tests do not load the page, and the browser reports a blocked request only in its console.
 - `ENVIRONMENT` (`production` | `preview`) is required. The chart sets `production` for `resourceName: main` and `preview` for every other resource; use `preview` in the root `.env` for local development.
 - The `s3` client of `plugins/external/s3.ts` and the five `S3_*` variables of `src/env.ts` have no reader yet: they are kept for a planned feature. Do not remove them as dead code.
 - `scripts/create-server-secret.js` writes the `server-secrets-*` secret, with the optional variables of its list when they are set. It replaces the whole secret and refuses to drop a key that the stored secret holds unless `--drop-missing` is passed. Keep `BOTS_ENCRYPTION_KEY` the same: a new or a missing key makes every stored bot token unreadable.
