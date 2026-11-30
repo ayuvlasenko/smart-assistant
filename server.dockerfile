@@ -14,9 +14,10 @@ RUN npm install -g "$(node -p 'require("./package.json").packageManager')" \
 USER node
 
 COPY --chown=node:node pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY --chown=node:node apps/clicker/package.json ./apps/clicker/
 COPY --chown=node:node apps/server/package.json ./apps/server/
 
-RUN pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile --filter server...
 
 COPY --chown=node:node apps/server ./apps/server
 

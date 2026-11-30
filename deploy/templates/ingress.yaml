@@ -79,15 +79,15 @@ spec:
       services:
         - name: server-{{ .Values.resourceName }}
           port: {{ .Values.service.port }}
-    # # Everything else to client
-    # - kind: Rule
-    #   {{- if eq .Values.resourceName "main" }}
-    #   match: Host(`{{ .Values.ingress.domain }}`)
-    #   {{- else }}
-    #   match: Host(`{{ .Values.resourceName }}.{{ .Values.ingress.domain }}`)
-    #   {{- end }}
-    #   services:
-    #     - name: client-{{ .Values.resourceName }}
-    #       port: 80
+    # The clicker web app
+    - kind: Rule
+      {{- if eq .Values.resourceName "main" }}
+      match: Host(`{{ .Values.ingress.domain }}`) && (Path(`/clicker`) || PathPrefix(`/clicker/`))
+      {{- else }}
+      match: Host(`{{ .Values.resourceName }}.{{ .Values.ingress.domain }}`) && (Path(`/clicker`) || PathPrefix(`/clicker/`))
+      {{- end }}
+      services:
+        - name: clicker-{{ .Values.resourceName }}
+          port: {{ .Values.service.port }}
   tls:
     certResolver: {{ .Values.ingress.certResolver }}

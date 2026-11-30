@@ -40,6 +40,35 @@ server:
   secrets:
     base: server-secrets-base
 
+clicker:
+  image:
+    repository: docker.bambom.org/smart-assistant-clicker
+    tag: ""
+    pullPolicy: IfNotPresent
+  port: 8080
+  runAsUser: 1000
+  replicas:
+    preview: 1
+    production: 2
+  revisionHistoryLimit: 1
+  progressDeadlineSeconds: 120
+  probes:
+    readiness:
+      periodSeconds: 10
+      timeoutSeconds: 2
+      failureThreshold: 3
+    liveness:
+      periodSeconds: 30
+      timeoutSeconds: 2
+      failureThreshold: 5
+  resources:
+    requests:
+      memory: "16Mi"
+      cpu: "10m"
+    limits:
+      memory: "64Mi"
+      cpu: "200m"
+
 ingress:
   domain: smart-assistant.bambom.org
   entryPoint: websecure
