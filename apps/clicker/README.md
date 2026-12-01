@@ -68,11 +68,11 @@ The real delay is 50 to 100 % of the value, so the pages of a stopped pod do not
 **Data.** `sws.toml` is the whole configuration:
 
 - The files live in `/home/sws/www/clicker`, so the server serves them under `/clicker/`, the `base` of `vite.config.ts`.
-- Every answer has `Cache-Control: no-cache`; `/clicker/assets/**` has a year and `immutable`, because Vite puts a hash of the content into every name there.
+- Every answer has `Cache-Control: no-cache`; `/clicker/assets/**` has `public, max-age=300`. Vite puts a hash of the content into every name there, so a stored file is never stale.
 - The `Content-Security-Policy` allows scripts from the page and from `telegram.org`, requests and sockets to the own origin, and `https://*.telegram.org` as a frame ancestor.
 - `GET /health` serves the probes of the pod.
 
-**Edge cases.** A new origin for a script, an image, a font or a socket needs a new entry in the policy, and the browser reports a blocked request only in its console. `connect-src 'self'` covers the socket only in a browser that matches `wss:` of the own host against `'self'`; that was not checked in the web views of every Telegram client. `X-Frame-Options` is not set: it has no value for another origin, and `DENY` breaks Telegram Web. The pod runs as user `1000` with a read-only root file system, `clicker.runAsUser` in `deploy/values.yaml`: the image names its user `sws`, and the cluster accepts `runAsNonRoot` only with a number.
+**Edge cases.** Static Web Server sets the headers of a rule by the path of the request, also on a `404`: a request for a missing file under `/clicker/assets/` on a preview answered `404` with the `Cache-Control` of that rule. During a rollout of production an old pod can get the request for a file of the new build. So the rule gives five minutes and not a year with `immutable`: a web view keeps such a `404` for at most five minutes, and a year would leave the page empty until the next release. After five minutes the browser asks with `If-Modified-Since` and gets `304`. A new origin for a script, an image, a font or a socket needs a new entry in the policy, and the browser reports a blocked request only in its console. `connect-src 'self'` covers the socket only in a browser that matches `wss:` of the own host against `'self'`; that was not checked in the web views of every Telegram client. `X-Frame-Options` is not set: it has no value for another origin, and `DENY` breaks Telegram Web. The pod runs as user `1000` with a read-only root file system, `clicker.runAsUser` in `deploy/values.yaml`: the image names its user `sws`, and the cluster accepts `runAsNonRoot` only with a number.
 
 ## Files
 
