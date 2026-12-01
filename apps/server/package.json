@@ -14,7 +14,7 @@
     "static"
   ],
   "scripts": {
-    "start": "pnpm run build && node --enable-source-maps dist/server.js",
+    "start": "pnpm --filter webapp-protocol build && pnpm run build && node --enable-source-maps dist/server.js",
     "build": "rimraf dist && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "watch": "tsc -w -p tsconfig.build.json",

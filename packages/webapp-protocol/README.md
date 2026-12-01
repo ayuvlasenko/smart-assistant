@@ -57,7 +57,7 @@ Import every TypeBox builder by its name, such as `Object as TObject`, and never
 
 1. `pnpm install` links the package into `node_modules` of `apps/server` and of `apps/clicker`.
 2. `tsc` and ESLint take `types`, so a type check and a lint need no build.
-3. Node, `tsx` and Vite take `default`. `pnpm --filter server dev` builds the package and keeps `tsc --watch` on it next to its own watcher. `predev`, `prebuild` and `pretest` of the page, and `pretest` of the server, build it once.
+3. Node, `tsx` and Vite take `default`. `pnpm --filter server dev` builds the package and keeps `tsc --watch` on it next to its own watcher. `predev`, `prebuild` and `pretest` of the page, and `start` and `pretest` of the server, build it once.
 4. `server.dockerfile` runs `pnpm --filter webapp-protocol build` before `pnpm --filter server deploy`. The deploy copies `dist`, which `files` of `package.json` names.
 
 **Edge cases.**
