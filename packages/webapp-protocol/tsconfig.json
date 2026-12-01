@@ -4,12 +4,13 @@
     "module": "NodeNext",
     "rootDir": "./src",
     "outDir": "./dist",
-    "declaration": true,
     "skipLibCheck": true,
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noFallthroughCasesInSwitch": true,
     "erasableSyntaxOnly": true
   },
-  "include": ["src"]
+  "include": [
+    "src"
+  ]
 }

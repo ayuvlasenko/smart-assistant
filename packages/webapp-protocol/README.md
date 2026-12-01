@@ -9,7 +9,7 @@ This package holds what a Mini App page and the server have to agree on: the bod
 
 ## Constraints
 
-- `pnpm deploy`, which builds the production files of the server, copies of this package only what `files` of `package.json` names. With `files: ["dist"]` a deployed server has no `src`.
+- Node strips the types of a TypeScript file only outside `node_modules`: its [documentation](https://nodejs.org/api/typescript.html) says that it "refuses to handle TypeScript files inside folders under a `node_modules` path". `pnpm deploy`, which builds the production files of the server, copies this package into `node_modules`.
 - A bundler puts into a page everything that an imported object refers to. Measured with Vite 8 on the clicker page, which was 10.70 kB gzip without a check: one check written with `Type` and `Value` of TypeBox gave 24.46 kB, and two checks written with builders and `Check` imported by name gave 14.99 kB.
 
 ## Adding a message
@@ -38,17 +38,17 @@ Import every TypeBox builder by its name, such as `Object as TObject`, and never
 
 ## How each side loads the package
 
-**Problem.** The server runs compiled JavaScript in production, and a deploy copies only `dist` of this package. In development the server, the tests and Vite should read the source, so a change of a schema needs no build and no watcher.
+**Problem.** The server runs compiled JavaScript with plain `node`, and Node refuses to strip the types of a file under `node_modules`, where a deploy puts this package. So the package has to give JavaScript, while an editor and a type check should not wait for a build.
 
-**Idea.** Every entry of `exports` has two targets. The default one is the TypeScript source. The condition `compiled` names the compiled file, and only the server image sets it.
+**Idea.** The package compiles itself with `tsc` into `dist`. Every entry of `exports` gives the types from the source and the code from `dist`, so nothing sets a flag or a condition, in development or in production.
 
 **Data.**
 
 ```json
 "exports": {
     "./clicker-protocol": {
-        "compiled": "./dist/clicker-protocol.js",
-        "default": "./src/clicker-protocol.ts"
+        "types": "./src/clicker-protocol.ts",
+        "default": "./dist/clicker-protocol.js"
     }
 }
 ```
@@ -56,16 +56,17 @@ Import every TypeBox builder by its name, such as `Object as TObject`, and never
 **Walk-through.**
 
 1. `pnpm install` links the package into `node_modules` of `apps/server` and of `apps/clicker`.
-2. In development Node, `tsx`, `tsc` and Vite take `default`: Node strips the types of the source, and the others compile it.
-3. `server.dockerfile` runs `pnpm --filter webapp-protocol build` before `pnpm --filter server deploy`, so the deployed files hold `dist`.
-4. The image sets `NODE_OPTIONS=--conditions=compiled`, and Node takes the compiled file.
+2. `tsc` and ESLint take `types`, so a type check and a lint need no build.
+3. Node, `tsx` and Vite take `default`. `pnpm --filter server dev` builds the package and keeps `tsc --watch` on it next to its own watcher. `predev`, `prebuild` and `pretest` of the page, and `pretest` of the server, build it once.
+4. `server.dockerfile` runs `pnpm --filter webapp-protocol build` before `pnpm --filter server deploy`. The deploy copies `dist`, which `files` of `package.json` names.
 
 **Edge cases.**
 
-- A server image without `NODE_OPTIONS=--conditions=compiled` fails at its start with `ERR_MODULE_NOT_FOUND`: `default` names a file that the deploy did not copy.
+- `dist` is as new as its last build. A command that runs code without a script of `package.json`, such as one test file through `node --test`, reads the `dist` that is there: after a change of a schema, run `pnpm --filter webapp-protocol build` first, or the test checks the old schema while the types show the new one.
+- Without `dist` a run of Node fails with `ERR_MODULE_NOT_FOUND`: `dist` is not in git.
+- `pnpm test` runs the workspaces one after another, `--workspace-concurrency=1`. Every build starts with `rimraf dist`, so the `pretest` of one workspace would remove the files that the tests of another read.
+- `pnpm --filter clicker dev` builds the package once and starts no watcher. Run `pnpm --filter webapp-protocol dev` beside it, or the dev command of the server, to see a change of a schema on the page.
 - A new file needs its own entry in `exports`, with both targets.
-- A file of this package imports another one only as a type, `import type … from "./webapp-socket-protocol.js"`: Node does not map `.js` to `.ts` when it reads the source, and a type import is gone by then.
-- `clicker.dockerfile` builds the page from the source, so it copies the package and does not build it.
 
 ## Files
 
@@ -74,4 +75,4 @@ Import every TypeBox builder by its name, such as `Object as TObject`, and never
 | `src/webapp-socket-protocol.ts`  | The shape of a socket message, the transport, the close codes and the types | [Adding a message](#adding-a-message)                               |
 | `src/webapp-session-protocol.ts` | The body and the answer of `POST /api/webapp/session`                       | [Adding a message](#adding-a-message)                               |
 | `src/clicker-protocol.ts`        | The requests and events of the clicker page                                 | [Adding a message](#adding-a-message)                               |
-| `package.json`                   | The entries of the package and their two targets                            | [How each side loads the package](#how-each-side-loads-the-package) |
+| `package.json`                   | The entries of the package, each with its types and its compiled file       | [How each side loads the package](#how-each-side-loads-the-package) |

@@ -37,8 +37,6 @@ USER node
 
 WORKDIR /app
 
-ENV NODE_OPTIONS=--conditions=compiled
-
 COPY --chown=node:node --from=build /base/deploy ./
 
 CMD ["node", "--enable-source-maps", "/app/dist/server.js"]

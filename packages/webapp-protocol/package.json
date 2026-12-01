@@ -8,16 +8,16 @@
   },
   "exports": {
     "./webapp-socket-protocol": {
-      "compiled": "./dist/webapp-socket-protocol.js",
-      "default": "./src/webapp-socket-protocol.ts"
+      "types": "./src/webapp-socket-protocol.ts",
+      "default": "./dist/webapp-socket-protocol.js"
     },
     "./webapp-session-protocol": {
-      "compiled": "./dist/webapp-session-protocol.js",
-      "default": "./src/webapp-session-protocol.ts"
+      "types": "./src/webapp-session-protocol.ts",
+      "default": "./dist/webapp-session-protocol.js"
     },
     "./clicker-protocol": {
-      "compiled": "./dist/clicker-protocol.js",
-      "default": "./src/clicker-protocol.ts"
+      "types": "./src/clicker-protocol.ts",
+      "default": "./dist/clicker-protocol.js"
     }
   },
   "files": [
@@ -25,6 +25,7 @@
   ],
   "scripts": {
     "build": "rimraf dist && tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint --max-warnings 0 \"src/**/*.ts\"",
     "format": "eslint --fix \"src/**/*.ts\" && prettier --write \"src/**/*.ts\""

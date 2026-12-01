@@ -19,7 +19,7 @@ This directory is the page of the clicker Mini App: a Preact page that signs the
 ## Running it
 
 ```bash
-pnpm --filter clicker dev        # Vite on http://localhost:5173/clicker/, /api and its sockets go to localhost:3020
+pnpm --filter clicker dev        # Vite on http://localhost:5173/clicker/, /api and its sockets go to localhost:3020; builds webapp-protocol once
 pnpm --filter clicker build      # The static files of the page in apps/clicker/dist
 pnpm --filter clicker test       # The tests of the session and of the socket
 ```
