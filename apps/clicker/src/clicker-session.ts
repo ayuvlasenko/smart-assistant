@@ -9,6 +9,8 @@ export class SessionRefusedError extends Error {
     }
 }
 
+export const clickerSessionTimeoutMilliseconds = 8_000;
+
 const refusedStatusCodes = [400, 401];
 
 export function readClickerLaunch(
@@ -24,21 +26,33 @@ export async function openClickerSession(
     launch: ClickerLaunch,
     request: typeof fetch = fetch,
 ): Promise<string> {
-    const response = await request("/api/webapp/session", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(launch),
-    });
+    const deadline = new AbortController();
+    const timer = setTimeout(() => {
+        deadline.abort();
+    }, clickerSessionTimeoutMilliseconds);
 
-    if (refusedStatusCodes.includes(response.status)) {
-        throw new SessionRefusedError();
+    try {
+        const response = await request("/api/webapp/session", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(launch),
+            signal: deadline.signal,
+        });
+
+        if (refusedStatusCodes.includes(response.status)) {
+            throw new SessionRefusedError();
+        }
+
+        if (!response.ok) {
+            throw new Error(
+                `The session request failed with ${response.status}`,
+            );
+        }
+
+        const { token } = (await response.json()) as { token: string };
+
+        return token;
+    } finally {
+        clearTimeout(timer);
     }
-
-    if (!response.ok) {
-        throw new Error(`The session request failed with ${response.status}`);
-    }
-
-    const { token } = (await response.json()) as { token: string };
-
-    return token;
 }

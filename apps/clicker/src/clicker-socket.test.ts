@@ -121,6 +121,43 @@ void describe("ClickerSocket", () => {
         ]);
     });
 
+    void it("connects once after the socket closes while a ping waits for its pong", async (t) => {
+        const { sockets, statuses, connect } = build(t);
+        const fake = await connect();
+
+        t.mock.timers.tick(clickerSocketTimings.heartbeatMilliseconds);
+        fake.closeFromServer(1006);
+        await settle();
+
+        assert.equal(sockets.length, 1);
+        assert.equal(statuses.at(-1), "waiting");
+
+        t.mock.timers.tick(clickerSocketTimings.firstRetryMilliseconds);
+        await settle();
+        sockets[1]?.open();
+        sockets[1]?.answer({ type: "ready" });
+        t.mock.timers.tick(clickerSocketTimings.maxRetryMilliseconds);
+        await settle();
+
+        assert.equal(sockets.length, 2);
+        assert.equal(sockets[1]?.isClosedByClient, false);
+        assert.equal(statuses.at(-1), "ready");
+    });
+
+    void it("opens one new session after the server closes with 4401 in answer to a ping", async (t) => {
+        const { socket, sockets, sessions, connect } = build(t);
+        const fake = await connect();
+
+        socket.resume();
+        fake.closeFromServer(4401);
+        await settle();
+        t.mock.timers.tick(clickerSocketTimings.firstRetryMilliseconds);
+        await settle();
+
+        assert.equal(sessions.count, 2);
+        assert.equal(sockets.length, 2);
+    });
+
     void it("stops for good after the server closes with 4403", async (t) => {
         const { sockets, statuses, connect } = build(t);
         const fake = await connect();

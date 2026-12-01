@@ -93,9 +93,7 @@ export class ClickerSocket {
         }
 
         if (this.status === "ready") {
-            this.ping(clickerSocketTimings.resumePongMilliseconds).catch(() => {
-                this.reconnectNow();
-            });
+            this.probe(clickerSocketTimings.resumePongMilliseconds);
         }
     }
 
@@ -169,9 +167,7 @@ export class ClickerSocket {
             this.attempt = 0;
             this.setStatus("ready");
             this.heartbeatTimer = setInterval(() => {
-                this.ping().catch(() => {
-                    this.reconnectNow();
-                });
+                this.probe(clickerSocketTimings.pongMilliseconds);
             }, clickerSocketTimings.heartbeatMilliseconds);
             return;
         }
@@ -187,6 +183,16 @@ export class ClickerSocket {
                 serverTime: message.time,
             });
         }
+    }
+
+    private probe(timeoutMilliseconds: number): void {
+        const socket = this.socket;
+
+        this.ping(timeoutMilliseconds).catch(() => {
+            if (socket === this.socket) {
+                this.reconnectNow();
+            }
+        });
     }
 
     private handleClose(code: number): void {

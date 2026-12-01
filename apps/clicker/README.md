@@ -29,7 +29,7 @@ In a browser the page only says to open it from the bot, because it has no init 
 
 1. `/play` of the bot, or its menu button, opens `https://<origin>/clicker/?bot=<telegramId>`.
 2. `readClickerLaunch` takes the bot from the query and `initData` from `Telegram.WebApp`. Without one of them the page shows `Open the game from the bot in Telegram.`
-3. `ClickerSocket` posts the launch to `POST /api/webapp/session` through `openClickerSession` and keeps the token in memory. The page stores nothing on the device: Telegram gives init data again on every launch.
+3. `ClickerSocket` posts the launch to `POST /api/webapp/session` through `openClickerSession` and keeps the token in memory. The request gives up after 8 s without an answer, `clickerSessionTimeoutMilliseconds`. The page stores nothing on the device: Telegram gives init data again on every launch.
 
 ## Reconnect
 
@@ -41,7 +41,7 @@ In a browser the page only says to open it from the bot, because it has no init 
 
 | Timing                   | Value | Meaning                                             |
 | ------------------------ | ----- | --------------------------------------------------- |
-| `connectMilliseconds`    | 8 s   | From the start of a connection to `ready`           |
+| `connectMilliseconds`    | 8 s   | From the creation of a socket to `ready`            |
 | `heartbeatMilliseconds`  | 25 s  | Between two pings of a ready socket                 |
 | `pongMilliseconds`       | 5 s   | The wait for the pong of a timer ping               |
 | `resumePongMilliseconds` | 1.5 s | The wait for the pong after the page comes back     |
@@ -55,9 +55,9 @@ The real delay is 50 to 100 % of the value, so the pages of a stopped pod do not
 1. The system stops the page. The server gets no ping and closes the socket with `4408` after 60 s.
 2. The user comes back. `activated` of Telegram, `visibilitychange` or `online` calls `ClickerSocket.resume`.
 3. The socket still looks ready, so `resume` pings it and waits 1.5 s. No pong comes, and the page drops the socket and connects again at once.
-4. The new socket sends the token. The session of 1 h idle time is gone, so the server closes with `4401`; the page opens a new session from the same init data and connects again.
+4. The new socket sends the token that the page kept. The session lives for 1 h after its last use, so the server answers `ready`. After more than an hour the session is gone: the server closes with `4401`, and the page opens a new session from the same init data and connects again.
 
-**Edge cases.** The statuses are `connecting`, `ready`, `waiting`, `expired` and `forbidden`. `4403` ends with `forbidden`, and a `401` of the session request ends with `expired`: init data is older than 24 h, and only a new launch gives a new one. Both stop the socket for good. Every other close and a failed session request wait and try again. `resume` while the page waits for its next try connects at once. A ping of the `Ping` button and of the timer share one counter, and every pong carries the `id` of its ping. After a reconnect the page asks nothing about what it missed: there is no state to catch up on yet.
+**Edge cases.** The statuses are `connecting`, `ready`, `waiting`, `expired` and `forbidden`. `4403` ends with `forbidden`. A `400` or a `401` of the session request ends with `expired`: the bot of the URL or the init data is not valid, or init data is older than 24 h, and only a new launch gives a new one. Both stop the socket for good. Every other close, a failed session request and one that got no answer in time wait and try again. A socket that closes while a ping waits for its pong connects once: the ping fails with its socket and starts no connection of its own. `resume` while the page waits for its next try connects at once. A ping of the `Ping` button and of the timer share one counter, and every pong carries the `id` of its ping. After a reconnect the page asks nothing about what it missed: there is no state to catch up on yet.
 
 ## Serving
 
