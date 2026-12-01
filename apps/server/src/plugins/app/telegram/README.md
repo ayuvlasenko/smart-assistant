@@ -788,18 +788,17 @@ A domain registers its link with `router.deepLink(name, handler, options)`; a na
 
 **Problem.** A chat with a bot has one menu button, next to the message field. By default it opens the list of commands; `setChatMenuButton` can make it open a web app. Several modules can have a web app, and a bot runs only some of them.
 
-**Idea.** A module declares its button in code, and a bot names one of its modules in `menuButtonModule`, see [Bots](../bots/README.md#the-menu-button). `TelegramMenuButtons` sets the button of that module as the default menu button of the bot.
+**Idea.** A module declares its button in code, and a bot names one of its modules in `menuButtonModule`, see [Bots](../bots/README.md#the-menu-button). `TelegramMenuButtons` sets the button of that module as the default menu button of the bot. A bot that had a choice once has `isMenuButtonManaged`, and without a module it gets the list of commands back.
 
 **Data.** `telegram:<telegramId>:menu-button` keeps a hash of the button that the server set last, for 30 days. `telegram:<telegramId>:menu-button:lock` is the lock of a change.
 
 **Walk-through.**
 
 1. `clicker-handlers.ts` calls `telegramMenuButtons.register("clicker", { text, url })`. `text` gets the translator of the default language, because the default button of a bot has no variants per language. `url` gets the bot and returns the URL of the web app.
-2. `apply(bot)` runs after an admin changes the choice. It sets the button of the module, or `{ type: "commands" }` when the bot has no module with a button.
-3. `refresh(bot)` runs for a new token, a start of a stopped bot, `🔁 Webhook` and the webhook refresh of a preview. It sets the button of the module again and does nothing for a bot without one.
-4. `syncBot(bot)` runs on a production start. It sets the button only when its hash differs from the stored one.
+2. `refresh(bot)` runs after an admin changes the choice, for a new token, a start of a stopped bot, `🔁 Webhook` and the webhook refresh of a preview. It sets the button of the module, or `{ type: "commands" }` for a bot with `isMenuButtonManaged` and no module with a button.
+3. `syncBot(bot)` runs on a production start. It sets the same button only when its hash differs from the stored one.
 
-**Edge cases.** All three take the lock and read the bot again once they hold it, so of two changes that overlap the later one sets its button last. A bot without `menuButtonModule` gets a call only from `apply`, so a production start never replaces a button that the owner set in @BotFather. The URL names the environment: a preview points the button at itself on its webhook refresh, like the webhook, and the preview that refreshed last has the button. The button is the same for every user of the bot; `setChatMenuButton` can set a button per chat, and the server does not use that.
+**Edge cases.** Both take the lock and read the bot again once they hold it, so of two changes that overlap the later one sets its button last. A bot without `isMenuButtonManaged` gets no call, so the server never replaces a button that the owner set in @BotFather before an admin picked a module. `set` removes the stored hash before its call, so after a failed call the next production start sets the button again. The URL names the environment: a preview points the button at itself on its webhook refresh, like the webhook, and the preview that refreshed last has the button. The button is the same for every user of the bot; `setChatMenuButton` can set a button per chat, and the server does not use that.
 
 ## Access and the command menu
 

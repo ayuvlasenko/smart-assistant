@@ -80,25 +80,21 @@ export class TelegramMenuButtons {
         });
     }
 
-    async apply(bot: TelegramBot): Promise<void> {
-        await this.withLock(bot, async (current) => {
-            await this.set(current, this.buttonOf(current) ?? commandsButton);
-        });
-    }
-
     private buttonOf(bot: TelegramBot): MenuButton | undefined {
         const entry =
             bot.menuButtonModule === undefined
                 ? undefined
                 : this.entries.get(bot.menuButtonModule);
 
-        return (
-            entry && {
+        if (entry) {
+            return {
                 type: "web_app",
                 text: entry.text(this.i18nService.getT(defaultLanguage)),
                 web_app: { url: entry.url(bot) },
-            }
-        );
+            };
+        }
+
+        return bot.isMenuButtonManaged ? commandsButton : undefined;
     }
 
     private async withLock(

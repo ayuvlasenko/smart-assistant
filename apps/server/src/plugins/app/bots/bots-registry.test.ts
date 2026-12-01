@@ -68,6 +68,7 @@ void describe("BotsRegistry", () => {
             modules: ["bots"],
             startModule: undefined,
             menuButtonModule: undefined,
+            isMenuButtonManaged: undefined,
         });
         assert.notEqual(child._id, "42");
         assert.deepEqual(await botsRegistry.find(child._id), {
@@ -77,6 +78,7 @@ void describe("BotsRegistry", () => {
             modules: [],
             startModule: undefined,
             menuButtonModule: undefined,
+            isMenuButtonManaged: undefined,
         });
     });
 

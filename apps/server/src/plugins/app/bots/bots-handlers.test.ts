@@ -310,6 +310,51 @@ void describe("/bots", () => {
         );
     });
 
+    void it("gives the commands back on start when the menu button is removed from a stopped bot", async (t) => {
+        const bot = await buildBot(t, { plugins: [clickerHandlersPlugin] });
+        const admin = buildTelegramPrivateChat({ id: 987657026 });
+        const actor = await allowAdmin(bot, admin);
+        const childId = await addChild(bot, actor);
+        const readButtonTypes = () =>
+            bot.childApis
+                .get("42")
+                ?.setChatMenuButton.mock.calls.map(
+                    ({ arguments: [args] }) => args.menu_button?.type,
+                );
+
+        await bot.botsService.toggleModule(actor, childId, clickerModule);
+        await bot.botsService.setMenuButtonModule(
+            actor,
+            childId,
+            clickerModule,
+        );
+        await bot.botsService.stop(actor, childId);
+        await bot.botsService.setMenuButtonModule(actor, childId, null);
+
+        assert.deepEqual(readButtonTypes(), ["web_app"]);
+
+        await bot.botsService.start(actor, childId);
+
+        assert.deepEqual(readButtonTypes(), ["web_app", "commands"]);
+    });
+
+    void it("leaves the menu button of a bot alone when Commands is picked before any module", async (t) => {
+        const bot = await buildBot(t, { plugins: [clickerHandlersPlugin] });
+        const admin = buildTelegramPrivateChat({ id: 987657027 });
+        const actor = await allowAdmin(bot, admin);
+        const childId = await addChild(bot, actor);
+
+        await bot.botsService.toggleModule(actor, childId, clickerModule);
+        await bot.botsService.setMenuButtonModule(actor, childId, null);
+        await bot.botsService.stop(actor, childId);
+        await bot.botsService.start(actor, childId);
+
+        assert.equal(
+            bot.childApis.get("42")?.setChatMenuButton.mock.callCount(),
+            0,
+        );
+    });
+
     void it("changes nothing when the start module that is set is picked again", async (t) => {
         const logs = createLoggerCollector();
         const bot = await buildBot(t, {

@@ -76,19 +76,82 @@ void describe("TelegramMenuButtons", () => {
             "telegramMenuButtons",
         );
 
-        await menuButtons.apply(await telegramBots.root());
+        await menuButtons.refresh(await telegramBots.root());
         await botsRepository.setMenuButtonModule(
             botsRegistry.rootId,
             undefined,
             new Date(),
         );
-        await menuButtons.apply(await telegramBots.root());
+        await menuButtons.refresh(await telegramBots.root());
 
         assert.deepEqual(
             telegramApiService.setChatMenuButton.mock.calls.map(
                 (call) => call.arguments[0].menu_button,
             ),
             [pingButton, { type: "commands" }],
+        );
+    });
+
+    void it("gives the list of commands back on start when the choice was removed without a call to Telegram", async (t) => {
+        const {
+            botsRegistry,
+            botsRepository,
+            telegramApiService,
+            telegramBotService,
+        } = await buildApp(t, { menuButtonModule: "ping" });
+
+        await telegramBotService.setUpOnStart();
+        await botsRepository.setMenuButtonModule(
+            botsRegistry.rootId,
+            undefined,
+            new Date(),
+        );
+        await telegramBotService.setUpOnStart();
+        await telegramBotService.setUpOnStart();
+
+        assert.deepEqual(
+            telegramApiService.setChatMenuButton.mock.calls.map(
+                (call) => call.arguments[0].menu_button,
+            ),
+            [pingButton, { type: "commands" }],
+        );
+    });
+
+    void it("gives the list of commands back on start after the call that removes the choice failed", async (t) => {
+        const {
+            app,
+            botsRegistry,
+            botsRepository,
+            telegramApiService,
+            telegramBots,
+            telegramBotService,
+        } = await buildApp(t, { menuButtonModule: "ping" });
+        const menuButtons = app.getDecorator<TelegramMenuButtons>(
+            "telegramMenuButtons",
+        );
+
+        await telegramBotService.setUpOnStart();
+        await botsRepository.setMenuButtonModule(
+            botsRegistry.rootId,
+            undefined,
+            new Date(),
+        );
+        telegramApiService.setChatMenuButton.mock.mockImplementationOnce(
+            async () => ({
+                ok: false,
+                error_code: 500,
+                description: "Internal Server Error",
+            }),
+        );
+
+        await assert.rejects(menuButtons.refresh(await telegramBots.root()));
+        await telegramBotService.setUpOnStart();
+
+        assert.deepEqual(
+            telegramApiService.setChatMenuButton.mock.calls.map(
+                (call) => call.arguments[0].menu_button,
+            ),
+            [pingButton, { type: "commands" }, { type: "commands" }],
         );
     });
 

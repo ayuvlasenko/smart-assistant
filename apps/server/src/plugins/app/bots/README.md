@@ -90,9 +90,10 @@ The root bot moves without the scene. When `TELEGRAM_BOT_TOKEN` holds a token of
     "telegramId": "8123456789",
     "username": "poker_team_bot",
     "token": { "iv": "…", "tag": "…", "data": "…" },
-    "modules": ["poker"],
+    "modules": ["poker", "clicker"],
     "startModule": "poker",
     "menuButtonModule": "clicker",
+    "isMenuButtonManaged": true,
     "createdBy": "66f1c2…",
     "version": 3,
     "createdAt": "2026-11-03T12:00:00Z",
@@ -125,15 +126,15 @@ A bot runs the core and the modules in its `modules`. A module is a feature doma
 
 **Idea.** `📱 Menu button` picks a module of the bot that has a menu button, like `🏁 On /start` picks the start module. The server sets the button of that module as the default menu button of the bot, for every chat. `Commands` removes the choice and gives the list of commands back.
 
-**Data.** `menuButtonModule` of the bot document. A module declares its button with `telegramMenuButtons.register`, see [The menu button of a module](../telegram/README.md#the-menu-button-of-a-module).
+**Data.** `menuButtonModule` and `isMenuButtonManaged` of the bot document. `BotsRepository.setMenuButtonModule` sets `isMenuButtonManaged` with every choice, and nothing removes it: it says that the server sets the menu button of this bot. A module declares its button with `telegramMenuButtons.register`, see [The menu button of a module](../telegram/README.md#the-menu-button-of-a-module).
 
 **Walk-through.**
 
 1. The admin presses `📱 Menu button` and a module. `BotsService.setMenuButtonModule` checks that the bot has the module and that the module has a menu button, and `BotsRepository.setMenuButtonModule` writes it only while the bot still has the module.
-2. `BotsConnector.applyMenuButton` calls `setChatMenuButton` without a chat, so the button changes for every user of the bot.
+2. `BotsConnector.applyMenuButton` calls `setChatMenuButton` without a chat, so the button changes for every user of the bot. It does nothing for a stopped bot.
 3. The service logs `Bot menu button changed` and emits `bots.botChanged`.
 
-**Edge cases.** The button opens the web app for every user, also for a banned one and for a user without the grant of the module: Telegram has one default button per bot, and the web app itself refuses such a user. `toggleModule` removes `menuButtonModule` in the same update that turns the module off, and the service then gives the list of commands back. The server calls `setChatMenuButton` only for a bot that picked a module, and once when the choice is removed, so a button that the owner set in @BotFather stays until an admin picks a module here. A failed call logs `Failed to set the menu button of a bot`, and the stored choice stays; `🔁 Webhook` sets the button again. The Bot API has no method for the Main Mini App of a bot, its preview media or a direct link `t.me/<bot>/<app>`: the owner sets them in @BotFather, with the URL that `resolveWebappUrl` gives, see [The URL of a web app](../webapp/README.md#the-url-of-a-web-app).
+**Edge cases.** The button opens the web app for every user, also for a banned one and for a user without the grant of the module: Telegram has one default button per bot, and the web app itself refuses such a user. `toggleModule` removes `menuButtonModule` in the same update that turns the module off, and the service then gives the list of commands back. The server calls `setChatMenuButton` only for a bot with `isMenuButtonManaged`, so a button that the owner set in @BotFather stays until an admin picks a module here. From then on the server also sets the list of commands, when the bot has no choice. A failed call logs `Failed to set the menu button of a bot`, and the stored choice stays; `🔁 Webhook` and the next start of the server set the button again. A choice that changes while the bot is stopped reaches Telegram when the bot starts. The Bot API has no method for the Main Mini App of a bot, its preview media or a direct link `t.me/<bot>/<app>`: the owner sets them in @BotFather, with the URL that `resolveWebappUrl` gives, see [The URL of a web app](../webapp/README.md#the-url-of-a-web-app).
 
 ## Files
 

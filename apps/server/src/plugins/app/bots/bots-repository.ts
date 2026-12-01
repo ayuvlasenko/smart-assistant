@@ -146,14 +146,17 @@ export class BotsRepository {
         if (menuButtonModule === undefined) {
             return this.update(
                 { _id },
-                { $unset: { menuButtonModule: "" } },
+                {
+                    $set: { isMenuButtonManaged: true },
+                    $unset: { menuButtonModule: "" },
+                },
                 now,
             );
         }
 
         return this.update(
             { _id, modules: menuButtonModule },
-            { $set: { menuButtonModule } },
+            { $set: { menuButtonModule, isMenuButtonManaged: true } },
             now,
         );
     }
@@ -212,16 +215,12 @@ export class BotsRepository {
 
     private update(
         filter: Filter<BotEntity>,
-        change:
-            | { $set: Partial<BotEntity> }
-            | {
-                  $unset: Partial<
-                      Record<
-                          "disabledAt" | "menuButtonModule" | "startModule",
-                          ""
-                      >
-                  >;
-              },
+        change: {
+            $set?: Partial<BotEntity>;
+            $unset?: Partial<
+                Record<"disabledAt" | "menuButtonModule" | "startModule", "">
+            >;
+        },
         now: Date,
     ): Promise<BotEntity | null> {
         return this.bots.findOneAndUpdate(

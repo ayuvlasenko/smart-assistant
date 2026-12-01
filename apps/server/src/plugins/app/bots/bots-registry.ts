@@ -18,6 +18,7 @@ export interface RegisteredBot {
     modules: readonly string[];
     startModule?: string;
     menuButtonModule?: string;
+    isMenuButtonManaged?: boolean;
 }
 
 export const botsModule = "bots";
@@ -127,6 +128,7 @@ export class BotsRegistry {
                 modules: this.listModules(bot),
                 startModule: bot.startModule,
                 menuButtonModule: bot.menuButtonModule,
+                isMenuButtonManaged: bot.isMenuButtonManaged,
             };
         }
 
@@ -152,6 +154,7 @@ export class BotsRegistry {
                   modules: bot.modules,
                   startModule: bot.startModule,
                   menuButtonModule: bot.menuButtonModule,
+                  isMenuButtonManaged: bot.isMenuButtonManaged,
               }
             : undefined;
     }

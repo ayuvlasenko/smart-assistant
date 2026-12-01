@@ -137,7 +137,7 @@ export class BotsConnector {
         }
 
         try {
-            await this.telegramMenuButtons.apply(bot);
+            await this.telegramMenuButtons.refresh(bot);
         } catch (err) {
             this.log.error(
                 { err, botId },
