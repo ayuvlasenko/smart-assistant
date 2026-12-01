@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { describe, it } from "node:test";
 import { Env } from "../../env.js";
 import { buildTestApp } from "../../test/helper.js";
+import { rateLimitCommandTimeoutMilliseconds } from "./rate-limit.js";
 
 void describe("rate limit", () => {
     void it("counts the requests of one client across the pods of a resource", async (t) => {
@@ -48,7 +49,7 @@ void describe("rate limit", () => {
     void it("lets a request pass when Valkey does not answer", async (t) => {
         const { app } = await buildTestApp({ t });
 
-        const valkey = app.getDecorator<Redis>("valkey");
+        const valkey = app.getDecorator<Redis>("rateLimitValkey");
 
         valkey.disconnect();
         await once(valkey, "end");
@@ -58,6 +59,23 @@ void describe("rate limit", () => {
         await valkey.connect();
 
         assert.equal(response.statusCode, 200);
+    });
+
+    void it("lets a request pass when Valkey takes a command and never answers", async (t) => {
+        const { app } = await buildTestApp({ t });
+        const valkey = app.getDecorator<Redis>("rateLimitValkey");
+
+        t.mock.method(valkey.stream, "write", () => true);
+
+        const startedAt = Date.now();
+        const response = await app.inject({ url: "/metrics" });
+        const waitedMilliseconds = Date.now() - startedAt;
+
+        assert.equal(response.statusCode, 200);
+        assert.ok(
+            waitedMilliseconds >= rateLimitCommandTimeoutMilliseconds - 50,
+        );
+        assert.ok(waitedMilliseconds < rateLimitCommandTimeoutMilliseconds * 3);
     });
 
     void it("doesn't count the liveness probe", async (t) => {
