@@ -30,7 +30,7 @@ export const clickerProtocol = {
 - A request without `reply` is a message of the page that gets no answer. The page sends it with `socket.send(type, data)`.
 - An event is a message that the server starts. The server sends it with `send` of a handler or with `webappSockets.publish`, and the page hears it with `socket.on(type, listener)`.
 
-1. Add the schema to the protocol of the page. `auth`, `ping` and `reply` belong to the transport, `webappSocketTransport`; both sides refuse a protocol that uses one.
+1. Add the schema to the protocol of the page. The transport, `webappSocketTransport`, owns the requests `auth` and `ping` and answers with `reply`; both sides refuse a protocol with a request `auth` or `ping`, or with an event `reply`.
 2. Add the handler of a request on the server. TypeScript refuses the app of the page until every request has one.
 3. Use it on the page. The types of `request`, `send` and `on` come from the protocol.
 

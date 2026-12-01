@@ -1,5 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import { FastifyPluginAsync } from "fastify";
+import { Redis } from "ioredis";
 import assert from "node:assert/strict";
 import { describe, it, TestContext } from "node:test";
 import { setTimeout } from "node:timers/promises";
@@ -9,6 +10,7 @@ import {
 } from "webapp-protocol/webapp-socket-protocol";
 import { Env } from "../../../env.js";
 import { buildTestApp } from "../../../test/helper.js";
+import { deleteKeysByPrefix } from "../../../test/valkey.js";
 import {
     authOf,
     closeCodeOfWebappSocket,
@@ -17,6 +19,7 @@ import {
     openWebappTestSession,
     sendToWebappSocket,
 } from "../../../test/webapp-socket-helper.js";
+import { valkeyKeyPrefixOf } from "../../external/kv-valkey.js";
 import {
     WebappSocketApp,
     WebappSocketTimeouts,
@@ -41,6 +44,8 @@ const probeProtocol = {
 interface ProbeState {
     isAllowed: boolean;
     calls: string[];
+    guardGate?: Promise<void>;
+    openGate?: Promise<void>;
 }
 
 void describe("WebappSockets", () => {
@@ -87,13 +92,75 @@ void describe("WebappSockets", () => {
             type: "hello",
             data: { from: "open" },
         });
-        assert.deepEqual(state.calls, ["open"]);
+        assert.deepEqual(state.calls, ["open", "opened"]);
 
         socket.socket.close(1000);
         await closeCodeOfWebappSocket(socket.socket);
-        await waitFor(() => state.calls.length === 2);
+        await waitFor(() => state.calls.length === 3);
 
-        assert.deepEqual(state.calls, ["open", "close"]);
+        assert.deepEqual(state.calls, ["open", "opened", "close"]);
+    });
+
+    void it("runs the close hook only after the open hook has ended", async (t) => {
+        const { state, join } = await buildProbePod(t);
+        const openGate = Promise.withResolvers<void>();
+
+        state.openGate = openGate.promise;
+
+        const { socket } = await join(987655504);
+
+        socket.close(1000);
+        await closeCodeOfWebappSocket(socket);
+        await setTimeout(50);
+
+        assert.deepEqual(state.calls, ["open"]);
+
+        openGate.resolve();
+        await waitFor(() => state.calls.length === 3);
+
+        assert.deepEqual(state.calls, ["open", "opened", "close"]);
+    });
+
+    void it("runs the close hook after a socket loses its session", async (t) => {
+        const { app, state, join } = await buildProbePod(t, {
+            timeouts: { accessCheckMilliseconds: 0 },
+        });
+        const { socket } = await join(987655505);
+
+        await deleteKeysByPrefix(
+            app.getDecorator<Redis>("valkey"),
+            `${valkeyKeyPrefixOf(app.getDecorator<Env>("config").RESOURCE_NAME)}telegram:`,
+        );
+        sendToWebappSocket(socket, {
+            type: "echo",
+            id: 1,
+            data: { text: "tap" },
+        });
+
+        assert.equal(
+            await closeCodeOfWebappSocket(socket),
+            webappSocketCloseCodes.unauthorized,
+        );
+        await waitFor(() => state.calls.includes("close"));
+
+        assert.deepEqual(state.calls, ["open", "opened", "close"]);
+    });
+
+    void it("opens nothing for a socket that closes while its token is checked", async (t) => {
+        const { app, state, connect } = await buildProbePod(t);
+        const guardGate = Promise.withResolvers<void>();
+        const { token } = await openWebappTestSession(app, 987655506);
+        const socket = await connect();
+
+        state.guardGate = guardGate.promise;
+        sendToWebappSocket(socket, authOf(token));
+        await setTimeout(100);
+        socket.close(1000);
+        await closeCodeOfWebappSocket(socket);
+        guardGate.resolve();
+        await setTimeout(100);
+
+        assert.deepEqual(state.calls, []);
     });
 
     void it("closes with 4400 for a request that the protocol does not have or that does not fit it", async (t) => {
@@ -200,15 +267,20 @@ void describe("WebappSockets", () => {
         });
         const { socket, user } = await join(987655551);
         const closed = closeCodeOfWebappSocket(socket);
+        let closeCode: number | undefined;
 
-        for (let event = 0; event < 4; event += 1) {
+        void closed.then((code) => {
+            closeCode = code;
+        });
+
+        for (let event = 0; event < 12; event += 1) {
             await setTimeout(50);
             await webappSockets.publish(probeProtocol, user._id, "hello", {
                 from: "a pod",
             });
         }
 
-        assert.equal(await closed, webappSocketCloseCodes.idle);
+        assert.equal(closeCode, webappSocketCloseCodes.idle);
     });
 
     void it("refuses a protocol that uses a type of the transport", async (t) => {
@@ -260,6 +332,7 @@ async function buildProbePod(
         app,
         databaseName,
         state,
+        connect,
         webappSockets: app.getDecorator<WebappSockets>("webappSockets"),
         join: async (
             telegramUserId: number,
@@ -287,7 +360,11 @@ function probeSocketPlugin(state: ProbeState): FastifyPluginAsync {
             fastify.getDecorator<WebappSockets>("webappSockets");
         const probeApp: WebappSocketApp<typeof probeProtocol> = {
             protocol: probeProtocol,
-            guard: () => state.isAllowed,
+            guard: async () => {
+                await state.guardGate;
+
+                return state.isAllowed;
+            },
             requests: {
                 echo: ({ text }, { user }) => ({
                     text,
@@ -297,9 +374,11 @@ function probeSocketPlugin(state: ProbeState): FastifyPluginAsync {
                     send("noted", { text });
                 },
             },
-            open: ({ send }) => {
+            open: async ({ send }) => {
                 state.calls.push("open");
                 send("hello", { from: "open" });
+                await state.openGate;
+                state.calls.push("opened");
             },
             close: () => {
                 state.calls.push("close");

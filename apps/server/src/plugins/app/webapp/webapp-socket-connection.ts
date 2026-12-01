@@ -118,7 +118,9 @@ export class WebappSocketConnection {
         });
         this.socket.on("close", (code) => {
             clearTimeout(this.timer);
-            this.finish();
+            this.enqueue(async () => {
+                this.finish();
+            });
             this.log.info(
                 {
                     botId: this.user?.botId,
@@ -192,7 +194,7 @@ export class WebappSocketConnection {
 
         const user = await this.authorize();
 
-        if (!user) {
+        if (!user || this.socket.readyState !== this.socket.OPEN) {
             return;
         }
 
@@ -279,21 +281,23 @@ export class WebappSocketConnection {
             return this.user;
         }
 
-        this.user = await this.sessions.find(this.token ?? "");
+        const user = await this.sessions.find(this.token ?? "");
 
-        if (!this.user) {
+        if (!user) {
             this.socket.close(webappSocketCloseCodes.unauthorized);
             return undefined;
         }
 
-        if (!(await isAllowed(this.app.guard, this.user))) {
+        this.user = user;
+
+        if (!(await isAllowed(this.app.guard, user))) {
             this.socket.close(webappSocketCloseCodes.forbidden);
             return undefined;
         }
 
         this.checkedAt = Date.now();
 
-        return this.user;
+        return user;
     }
 
     private finish(): void {

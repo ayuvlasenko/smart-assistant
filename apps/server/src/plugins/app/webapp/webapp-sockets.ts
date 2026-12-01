@@ -83,9 +83,7 @@ export class WebappSockets {
             this.timeouts,
             {
                 opened: (connection, user) => {
-                    this.connectionsOf(name, user._id.toHexString()).add(
-                        connection,
-                    );
+                    this.remember(name, user._id.toHexString(), connection);
                 },
                 closed: (connection, user) => {
                     this.forget(name, user._id.toHexString(), connection);
@@ -122,7 +120,11 @@ export class WebappSockets {
             return;
         }
 
-        for (const connection of this.connectionsOf(event.app, event.userId)) {
+        const connections = this.connections.get(
+            keyOf(event.app, event.userId),
+        );
+
+        for (const connection of connections ?? []) {
             connection.deliver(event.type, event.data);
         }
     }
@@ -143,16 +145,16 @@ export class WebappSockets {
         this.checkedApps.add(protocol);
     }
 
-    private connectionsOf(
+    private remember(
         app: string,
         userId: string,
-    ): Set<WebappSocketConnection> {
-        const key = `${app}:${userId}`;
+        connection: WebappSocketConnection,
+    ): void {
+        const key = keyOf(app, userId);
         const connections = this.connections.get(key) ?? new Set();
 
         this.connections.set(key, connections);
-
-        return connections;
+        connections.add(connection);
     }
 
     private forget(
@@ -160,7 +162,7 @@ export class WebappSockets {
         userId: string,
         connection: WebappSocketConnection,
     ): void {
-        const key = `${app}:${userId}`;
+        const key = keyOf(app, userId);
         const connections = this.connections.get(key);
 
         connections?.delete(connection);
@@ -169,6 +171,10 @@ export class WebappSockets {
             this.connections.delete(key);
         }
     }
+}
+
+function keyOf(app: string, userId: string): string {
+    return `${app}:${userId}`;
 }
 
 function parsePublishedEvent(

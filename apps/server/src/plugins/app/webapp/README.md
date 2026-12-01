@@ -110,7 +110,7 @@ server   { "type": "<event>", "data": { … } }
 smart-assistant:<RESOURCE_NAME>:webapp:sockets    { "app": "clicker", "userId": "66f1c2…", "type": "<event>", "data": { … } }
 ```
 
-`auth` and `ping` are the requests of the transport, `webappSocketTransport`, and `reply` is its answer to a request: a protocol that names one of them is refused. `time` is a request of `clickerProtocol`. The last line is the channel and a message on it. The budget is `webappSocketMessageBudget`: 40 messages at once, and 20 more every second. The close codes are `webappSocketCloseCodes`:
+`auth` and `ping` are the requests of the transport, `webappSocketTransport`, and `reply` is its answer to a request: a protocol with a request `auth` or `ping`, or with an event `reply`, is refused. `time` is a request of `clickerProtocol`. The last line is the channel and a message on it. The budget is `webappSocketMessageBudget`: 40 messages at once, and 20 more every second. The close codes are `webappSocketCloseCodes`:
 
 | Code   | Meaning                                                                                                                       | What the client does                    |
 | ------ | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
@@ -127,7 +127,7 @@ smart-assistant:<RESOURCE_NAME>:webapp:sockets    { "app": "clicker", "userId": 
 2. The client sends `auth`. The connection calls `WebappSessions.find` and the guard of the app. It closes with `4401` or `4403`, or it answers, starts the 60 s idle timer, puts itself under the name of the protocol and the id of the user, and runs `open` of the app.
 3. The client sends a request. The connection finds the type in the protocol, checks `data` against its schema, and when the last access check is 10 s old or older, `accessCheckMilliseconds`, finds the session and asks the guard again. It calls the handler with `data` and `{ user, send }`, and sends what the handler returns as `reply` with the `id` of the request, when the protocol gives the request a `reply`.
 4. Code of the domain calls `webappSockets.publish(protocol, userId, type, data)`. Every pod of the resource hears the channel, takes its connections of that protocol and user, checks the access of each as in step 3 and sends the event.
-5. On close, the connection is forgotten, `close` of the app runs, and the log gets `Webapp socket closed` with the code, the user and the duration.
+5. On close, the log gets `Webapp socket closed` with the code, the user and the duration. After the messages that already wait, the connection is forgotten and `close` of the app runs.
 
 **Edge cases.**
 
@@ -137,6 +137,7 @@ smart-assistant:<RESOURCE_NAME>:webapp:sockets    { "app": "clicker", "userId": 
 - Only a message of the client starts the idle timer again. Events do not, so the socket of a page that died closes after 60 s while events still go to it.
 - A check reads the session in Valkey and the bot and the user in MongoDB, and the guard reads the modules and the default grants of the bot: at least four MongoDB reads, at most once in 10 s per socket.
 - `user` of a handler is the document of the last check, up to 10 s old.
+- `open` and `close` of an app come in pairs and in that order. A socket that closes while its token is checked gets neither. One that closes while `open` still runs gets `close` after `open` has ended. One that loses its session or its access gets `close` like any other.
 - A handler or an `open` that throws closes the socket with `1011` and logs `Webapp socket message failed`. A `close` that throws logs `Webapp socket close hook failed`.
 - Nothing stores an event. A socket that is closed when the event is published misses it, and `publish` rejects when Valkey fails, so a page asks for its state after it connects again.
 - The subscription is a second connection to Valkey: a connection that subscribes takes no other command. The channel carries the prefix of the resource in its name, so the previews on one Valkey do not hear each other.
