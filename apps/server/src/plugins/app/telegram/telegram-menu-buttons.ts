@@ -101,16 +101,12 @@ export class TelegramMenuButtons {
         bot: TelegramBot,
         update: (current: TelegramBot) => Promise<void>,
     ): Promise<void> {
-        const lock = await this.lockService.acquire(
+        await using _lock = await this.lockService.acquire(
             `${keyOf(bot)}:lock`,
             menuButtonLockOptions,
         );
 
-        try {
-            await update((await this.telegramBots.find(bot.id)) ?? bot);
-        } finally {
-            await lock[Symbol.asyncDispose]();
-        }
+        await update((await this.telegramBots.find(bot.id)) ?? bot);
     }
 
     private async set(bot: TelegramBot, button: MenuButton): Promise<void> {

@@ -78,7 +78,11 @@ const sharedRules = {
 const typescriptRules = {
     ...typescriptEslint.configs.recommended.rules,
     ...typescriptEslint.configs["recommended-requiring-type-checking"].rules,
-    "@typescript-eslint/no-unused-vars": "warn",
+    "@typescript-eslint/no-unused-vars": [
+        "warn",
+        { ignoreUsingDeclarations: true },
+    ],
+    "sonarjs/no-unused-vars": "off",
     "@typescript-eslint/explicit-function-return-type": "off",
     "@stylistic/member-delimiter-style": "error",
     "@typescript-eslint/member-ordering": "warn",
