@@ -19,7 +19,9 @@ export interface LockOptions {
     maxHoldMilliseconds: number;
 }
 
-export interface HeldLock extends Lock, AsyncDisposable {
+export interface ReleasableLock extends Lock, AsyncDisposable {}
+
+export interface HeldLock extends ReleasableLock {
     signal: AbortSignal;
 }
 
@@ -74,24 +76,42 @@ export class LockService {
     async tryAcquire(
         key: string,
         ttlMilliseconds: number,
-    ): Promise<Lock | undefined> {
-        const token = randomUUID();
-        const isAcquired = await this.cache.set(key, token, {
-            ttlMilliseconds,
-            ifMissing: true,
-        });
+    ): Promise<ReleasableLock | undefined> {
+        const lock = await this.take(key, ttlMilliseconds);
 
-        return isAcquired ? { key, token } : undefined;
+        return (
+            lock && {
+                ...lock,
+                [Symbol.asyncDispose]: () => this.release(lock),
+            }
+        );
     }
 
-    async release(lock: Lock): Promise<void> {
-        await this.cache.delete(lock.key, {
-            ifEquals: this.heldCondition(lock),
-        });
+    async claim(key: string, ttlMilliseconds: number): Promise<boolean> {
+        return (await this.take(key, ttlMilliseconds)) !== undefined;
     }
 
     heldCondition(lock: Lock): CacheCondition {
         return { key: lock.key, value: lock.token };
+    }
+
+    private async take(
+        key: string,
+        ttlMilliseconds: number,
+    ): Promise<Lock | undefined> {
+        const token = randomUUID();
+        const isTaken = await this.cache.set(key, token, {
+            ttlMilliseconds,
+            ifMissing: true,
+        });
+
+        return isTaken ? { key, token } : undefined;
+    }
+
+    private async release(lock: Lock): Promise<void> {
+        await this.cache.delete(lock.key, {
+            ifEquals: this.heldCondition(lock),
+        });
     }
 
     private async waitForTurn(key: string): Promise<() => void> {
@@ -155,11 +175,11 @@ export class LockService {
         { name, ttlMilliseconds }: LockOptions,
         startedAt: number,
     ): Promise<Lock> {
-        let lock = await this.tryAcquire(key, ttlMilliseconds);
+        let lock = await this.take(key, ttlMilliseconds);
 
         while (!lock) {
             await delay(retryMilliseconds);
-            lock = await this.tryAcquire(key, ttlMilliseconds);
+            lock = await this.take(key, ttlMilliseconds);
         }
 
         const waitedSeconds = (performance.now() - startedAt) / 1000;

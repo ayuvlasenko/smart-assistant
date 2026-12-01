@@ -200,7 +200,7 @@ export class TelegramBotService {
         const isSet =
             (await this.cache.get(webhookKeyOf(bot), Type.String())) ===
             digestOf(this.webhookOf(bot));
-        const claim = isSet
+        await using claim = isSet
             ? undefined
             : await this.lockService.tryAcquire(
                   `${webhookKeyOf(bot)}:claim`,
@@ -212,11 +212,7 @@ export class TelegramBotService {
             return;
         }
 
-        try {
-            await this.setWebhook(bot);
-        } finally {
-            await this.lockService.release(claim);
-        }
+        await this.setWebhook(bot);
     }
 
     private webhookOf(bot: TelegramBot): TelegramWebhook {
