@@ -23,7 +23,7 @@ pnpm --filter clicker build      # The static files of the page in apps/clicker/
 pnpm --filter clicker test       # The tests of the session and of the socket
 ```
 
-In a browser the page only says to open it from the bot, because it has no init data. To open it in Telegram from a local server, put an HTTPS tunnel in front of Vite and set `WEBAPP_URL` of the server to the origin of the tunnel: `/play` then sends a button with that origin.
+In a browser the page only says to open it from the bot, because it has no init data. To open it in Telegram from a local server, put an HTTPS tunnel in front of Vite and set `WEBAPP_URL` in the root `.env` to the origin of the tunnel. `/play` of the server then sends a button with that origin. Vite answers `403` to a request whose `Host` it does not know, so `vite.config.ts` reads the same variable and puts its host into `server.allowedHosts`: start Vite with the variable in its environment, as `mise` gives it.
 
 ## Launch
 
