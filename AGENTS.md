@@ -25,7 +25,7 @@ Run a single test file:
 pnpm --filter server exec node --import tsx --import ./src/test/load-test-env.ts --test src/path/to/file.test.ts
 ```
 
-Manage MongoDB migrations with `pnpm --filter server migrate:create|migrate:up|migrate:down|migrate:status`. CI runs the migrations of a branch before it starts the new pods, and a preview runs them on the shared dev database. So the old pods, and the other previews, work with the migrated data until they are replaced: write a migration that the old code survives, or say in the commit message what the old code does meanwhile. `lockTtl` in `apps/server/migrate-mongo-config.js` equals `migration.activeDeadlineSeconds` in `deploy/migration/values.yaml`, 300 s: change both together, or a slow migration loses its lock while it still runs.
+Manage MongoDB migrations with `pnpm --filter server migrate:create|migrate:up|migrate:down|migrate:status`, and read `apps/server/migrations/README.md` before you write one. Write a migration that the old code survives, or say in the commit message what the old code does meanwhile: the old pods and the other previews work with the migrated data until they are replaced. Change `lockTtl` in `apps/server/migrate-mongo-config.js` and `migration.activeDeadlineSeconds` in `deploy/migration/values.yaml` together.
 
 Before a commit, run `pnpm format`, then `pnpm typecheck`, `pnpm lint` and `pnpm test`; CI runs the same three checks. Lint does not replace typecheck: `build` of the server excludes tests and `src/test/`, and `build` of the clicker checks no types.
 
@@ -37,6 +37,7 @@ After the first push of a pull request, wait for the CI `deploy` job with `gh pr
 
 - Before you change a domain, read its `README.md` if it has one.
 - `apps/clicker/README.md`: the page of the clicker Mini App, its reconnect and how it is served.
+- `apps/server/migrations/README.md`: how a migration runs in CI and in the tests.
 - `docs/backlog/`: known problems that are not being fixed now, one file per item.
 
 Keep a README in line with the code you change. A README explains how a mechanism works and why; this file keeps only the rules. Follow the `write-docs` skill in `.agents/skills/` when you write or restructure documentation.
