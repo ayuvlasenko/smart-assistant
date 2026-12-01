@@ -9,7 +9,10 @@ import {
 import { buildWebappInitData } from "../../../test/webapp-fixtures.js";
 import { UsersService } from "../users/users-service.js";
 import { webappInitDataMaxAgeMilliseconds } from "./webapp-init-data.js";
-import webappSessionsPlugin, { WebappSessions } from "./webapp-sessions.js";
+import webappSessionsPlugin, {
+    webappSessionMaxAgeMilliseconds,
+    WebappSessions,
+} from "./webapp-sessions.js";
 
 const testMongo = useTestMongo();
 const childTelegramBotId = "42";
@@ -131,6 +134,28 @@ void describe("WebappSessions", () => {
 
         assert.ok(token);
         await app.botsRepository.disable(childBotId, new Date());
+
+        assert.equal(await sessions.find(token), undefined);
+    });
+
+    void it("doesn't find a session 24 h after it was opened, though it was used", async (t) => {
+        const { sessions } = await buildSessions(t);
+        const openedAt = Date.now();
+
+        t.mock.timers.enable({ apis: ["Date"], now: openedAt });
+
+        const token = await sessions.open(
+            testTelegramBotId,
+            buildWebappInitData(),
+        );
+
+        assert.ok(token);
+        t.mock.timers.setTime(
+            openedAt + webappSessionMaxAgeMilliseconds - 60_000,
+        );
+        assert.ok(await sessions.find(token));
+
+        t.mock.timers.setTime(openedAt + webappSessionMaxAgeMilliseconds);
 
         assert.equal(await sessions.find(token), undefined);
     });
