@@ -9,7 +9,7 @@ const plugin: FastifyPluginAsyncTypebox = async (fastify) => {
         "/live",
         {
             logLevel: "silent",
-            config: pressureExemptConfig,
+            config: { ...pressureExemptConfig, rateLimit: false },
             schema: {
                 response: {
                     200: Type.Object({ status: Type.Literal("ok") }),

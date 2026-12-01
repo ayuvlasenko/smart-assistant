@@ -107,6 +107,7 @@ Read `plugins/app/webapp/README.md` before you add a route or a socket for a Min
 
 - Put the guard of the domain on every route and socket of a page: a session only names the user. A banned user and a user without the grant get a session too.
 - Accept a socket with `webappSockets.accept` before any `await` in the handler, and send its token as the first message, never in the URL.
+- Count a new kind of socket message in the budget of the socket, as `WebappSocketConnection` does on arrival: the HTTP rate limit counts only the request that opens the socket.
 - Never log init data or a session token: each signs the user in until it expires.
 - Build the URL of a page with `resolveWebappUrl`, never by hand: the origin differs between production, a preview and local work.
 
@@ -138,6 +139,8 @@ Read `plugins/app/webapp/README.md` before you add a route or a socket for a Min
 - MongoDB must be a replica set, locally and in `TEST_DATABASE_URL` for CI: a transaction of `transactions.run` fails on a standalone server.
 - Production runs 2 to 4 pods; a preview runs one pod. Keep state that several updates share in Valkey or MongoDB, never in the memory of a pod: a preview does not show that mistake.
 - Preview resources keep their Valkey data in memory; production persists it and never evicts keys.
+- The rate limit of the HTTP routes counts in Valkey, one counter per client address and resource, so the pods of a resource share it. `skipOnError` lets a request pass when Valkey fails, and `/live` has `rateLimit: false`. Keep both: without them a Valkey outage answers `500` on every route and fails the liveness probe of every pod.
+- The client address comes from `cf-connecting-ip`, which Cloudflare sets: production is reachable only through its tunnel, and Cloudflare refuses a request that brings the header itself. A preview host resolves to a private address and has no Cloudflare in front, so there the header is whatever the client sends.
 - The liveness probe reads `/live`, which calls nothing outside the process and skips `@fastify/under-pressure` through `pressureExemptConfig`. `/status` checks MongoDB and Valkey and serves the startup and readiness probes. Never point liveness at a check of an external system: an outage then restarts every pod at once and fixes nothing.
 - Every resource prefixes its Valkey keys with `smart-assistant:<RESOURCE_NAME>:` through the `keyPrefix` option in `kv-valkey.ts`, so preview resources share `valkey-dev` safely. Code passes keys without the prefix; only `SCAN` patterns and the keys it returns carry the full key.
 - `server.dockerfile` and `clicker.dockerfile` each copy the `package.json` of every workspace: pnpm refuses `--frozen-lockfile` when a project of the lockfile is missing. A new workspace needs a `COPY` line in both.

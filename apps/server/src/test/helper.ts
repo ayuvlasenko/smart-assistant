@@ -21,11 +21,12 @@ interface BuildOptions {
     logger?: FastifyServerOptions["logger"];
     telegramApiService?: TelegramApiServiceMock;
     environment?: Env["ENVIRONMENT"];
+    resourceName?: string;
     webappSocketTimeouts?: Partial<WebappSocketTimeouts>;
 }
 
 export async function buildTestApp({ t, ...opts }: BuildOptions) {
-    const resourceName = createTestResourceName();
+    const resourceName = opts.resourceName ?? createTestResourceName();
     const telegramApiService =
         opts.telegramApiService ?? buildTelegramApiServiceMock({ t });
     const { client, databaseName, mongo } = await buildTestMongo();
