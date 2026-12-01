@@ -14,9 +14,11 @@ USER node
 COPY --chown=node:node pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY --chown=node:node apps/clicker/package.json ./apps/clicker/
 COPY --chown=node:node apps/server/package.json ./apps/server/
+COPY --chown=node:node packages/webapp-protocol/package.json ./packages/webapp-protocol/
 
 RUN pnpm install --frozen-lockfile --filter clicker...
 
+COPY --chown=node:node packages/webapp-protocol ./packages/webapp-protocol
 COPY --chown=node:node apps/clicker ./apps/clicker
 
 RUN pnpm --filter clicker build

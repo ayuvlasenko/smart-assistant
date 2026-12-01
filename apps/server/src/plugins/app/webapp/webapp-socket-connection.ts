@@ -1,14 +1,48 @@
-import { type Static, Type } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 import { FastifyBaseLogger } from "fastify";
+import {
+    webappSocketCloseCodes,
+    WebappSocketEventData,
+    WebappSocketEventType,
+    WebappSocketMessage,
+    webappSocketMessageSchema,
+    WebappSocketProtocol,
+    WebappSocketReply,
+    webappSocketReplyType,
+    WebappSocketRequestData,
+    WebappSocketRequestType,
+    webappSocketTransport,
+} from "webapp-protocol/webapp-socket-protocol";
 import type { RawData, WebSocket } from "ws";
 import { isAllowed, TelegramGuard } from "../telegram/telegram-guard.js";
 import { UserEntity } from "../users/user-entity.js";
 import { WebappSessions } from "./webapp-sessions.js";
 
-export interface WebappSocketRoute {
+export interface WebappSocketContext<
+    P extends WebappSocketProtocol = WebappSocketProtocol,
+> {
+    user: UserEntity;
+    send: <K extends WebappSocketEventType<P>>(
+        type: K,
+        data: WebappSocketEventData<P, K>,
+    ) => void;
+}
+
+export type WebappSocketHandlers<P extends WebappSocketProtocol> = {
+    [K in WebappSocketRequestType<P>]: (
+        data: WebappSocketRequestData<P, K>,
+        context: WebappSocketContext<P>,
+    ) => WebappSocketReply<P, K> | Promise<WebappSocketReply<P, K>>;
+};
+
+export interface WebappSocketApp<
+    P extends WebappSocketProtocol = WebappSocketProtocol,
+> {
+    protocol: P;
     guard: TelegramGuard;
-    log: FastifyBaseLogger;
+    requests: WebappSocketHandlers<P>;
+    open?: (context: WebappSocketContext<P>) => void | Promise<void>;
+    close?: (context: WebappSocketContext<P>) => void;
 }
 
 export interface WebappSocketTimeouts {
@@ -17,60 +51,49 @@ export interface WebappSocketTimeouts {
     accessCheckMilliseconds: number;
 }
 
-export const webappSocketCloseCodes = {
-    badMessage: 4400,
-    unauthorized: 4401,
-    forbidden: 4403,
-    idle: 4408,
-    tooManyMessages: 4429,
-} as const;
+export interface WebappSocketLifecycle {
+    opened: (connection: WebappSocketConnection, user: UserEntity) => void;
+    closed: (connection: WebappSocketConnection, user: UserEntity) => void;
+}
 
 export const webappSocketMessageBudget = {
     burst: 40,
     perSecond: 20,
 } as const;
 
-const clientMessageSchema = Type.Union([
-    Type.Object({ type: Type.Literal("auth"), token: Type.String() }),
-    Type.Object({
-        type: Type.Literal("ping"),
-        id: Type.Optional(Type.Number()),
-    }),
-]);
-
-type ClientMessage = Static<typeof clientMessageSchema>;
-
-type ServerMessage =
-    { type: "ready" } | { type: "pong"; id?: number; time: number };
-
 const internalErrorCloseCode = 1011;
 
 export class WebappSocketConnection {
     private readonly socket: WebSocket;
     private readonly sessions: WebappSessions;
-    private readonly guard: TelegramGuard;
+    private readonly app: WebappSocketApp;
     private readonly log: FastifyBaseLogger;
     private readonly timeouts: WebappSocketTimeouts;
+    private readonly lifecycle: WebappSocketLifecycle;
     private readonly openedAt = Date.now();
     private token: string | undefined;
     private user: UserEntity | undefined;
     private messages = Promise.resolve();
     private timer: NodeJS.Timeout;
     private checkedAt = 0;
+    private isOpened = false;
     private budget: number = webappSocketMessageBudget.burst;
     private budgetFilledAt = Date.now();
 
     constructor(
         socket: WebSocket,
         sessions: WebappSessions,
-        { guard, log }: WebappSocketRoute,
+        app: WebappSocketApp,
+        log: FastifyBaseLogger,
         timeouts: WebappSocketTimeouts,
+        lifecycle: WebappSocketLifecycle,
     ) {
         this.socket = socket;
         this.sessions = sessions;
-        this.guard = guard;
+        this.app = app;
         this.log = log;
         this.timeouts = timeouts;
+        this.lifecycle = lifecycle;
         this.timer = this.closeAfter(
             timeouts.authMilliseconds,
             webappSocketCloseCodes.unauthorized,
@@ -88,18 +111,14 @@ export class WebappSocketConnection {
                 return;
             }
 
-            this.messages = this.messages
-                .then(() => this.receive(data, isBinary))
-                .catch((err: unknown) => {
-                    this.log.error({ err }, "Webapp socket message failed");
-                    this.socket.close(internalErrorCloseCode);
-                });
+            this.enqueue(() => this.receive(data, isBinary));
         });
         this.socket.on("error", (err) => {
             this.log.warn({ err }, "Webapp socket failed");
         });
         this.socket.on("close", (code) => {
             clearTimeout(this.timer);
+            this.finish();
             this.log.info(
                 {
                     botId: this.user?.botId,
@@ -114,12 +133,27 @@ export class WebappSocketConnection {
         });
     }
 
+    deliver(type: string, data: unknown): void {
+        this.enqueue(async () => {
+            if (this.token !== undefined && (await this.authorize())) {
+                this.send({ type, data });
+            }
+        });
+    }
+
+    private enqueue(step: () => Promise<void>): void {
+        this.messages = this.messages.then(step).catch((err: unknown) => {
+            this.log.error({ err }, "Webapp socket message failed");
+            this.socket.close(internalErrorCloseCode);
+        });
+    }
+
     private async receive(data: RawData, isBinary: boolean): Promise<void> {
         if (this.socket.readyState !== this.socket.OPEN) {
             return;
         }
 
-        const message = isBinary ? undefined : parseClientMessage(data);
+        const message = isBinary ? undefined : parseMessage(data);
 
         if (!message) {
             this.socket.close(webappSocketCloseCodes.badMessage);
@@ -127,33 +161,92 @@ export class WebappSocketConnection {
         }
 
         if (message.type === "auth") {
-            await this.authenticate(message.token);
+            await this.authenticate(message);
             return;
         }
 
-        await this.answerPing(message.id);
-    }
-
-    private async authenticate(token: string): Promise<void> {
-        if (this.token !== undefined) {
-            this.socket.close(webappSocketCloseCodes.badMessage);
-            return;
-        }
-
-        if (await this.authorize(token)) {
-            this.token = token;
-            this.send({ type: "ready" });
-        }
-    }
-
-    private async answerPing(id: number | undefined): Promise<void> {
         if (this.token === undefined) {
             this.socket.close(webappSocketCloseCodes.unauthorized);
             return;
         }
 
-        if (await this.authorize(this.token)) {
-            this.send({ type: "pong", id, time: Date.now() });
+        if (message.type === "ping") {
+            await this.answerPing(message);
+            return;
+        }
+
+        await this.answerRequest(message);
+    }
+
+    private async authenticate(message: WebappSocketMessage): Promise<void> {
+        if (
+            this.token !== undefined ||
+            message.id === undefined ||
+            !Value.Check(webappSocketTransport.requests.auth.data, message.data)
+        ) {
+            this.socket.close(webappSocketCloseCodes.badMessage);
+            return;
+        }
+
+        this.token = message.data.token;
+
+        const user = await this.authorize();
+
+        if (!user) {
+            return;
+        }
+
+        this.restartIdleTimer();
+        this.isOpened = true;
+        this.lifecycle.opened(this, user);
+        this.reply(message.id, {});
+        await this.app.open?.(this.contextOf(user));
+    }
+
+    private async answerPing(message: WebappSocketMessage): Promise<void> {
+        if (
+            message.id === undefined ||
+            !Value.Check(webappSocketTransport.requests.ping.data, message.data)
+        ) {
+            this.socket.close(webappSocketCloseCodes.badMessage);
+            return;
+        }
+
+        if (await this.authorize()) {
+            this.restartIdleTimer();
+            this.reply(message.id, { time: Date.now() });
+        }
+    }
+
+    private async answerRequest(message: WebappSocketMessage): Promise<void> {
+        const request = Object.hasOwn(this.app.protocol.requests, message.type)
+            ? this.app.protocol.requests[message.type]
+            : undefined;
+
+        if (
+            !request ||
+            !Value.Check(request.data, message.data) ||
+            (request.reply && message.id === undefined)
+        ) {
+            this.socket.close(webappSocketCloseCodes.badMessage);
+            return;
+        }
+
+        const user = await this.authorize();
+
+        if (!user) {
+            return;
+        }
+
+        this.restartIdleTimer();
+
+        const answer = await this.app.requests[message.type]?.(
+            message.data,
+            this.contextOf(user),
+        );
+
+        if (request.reply && message.id !== undefined) {
+            this.reply(message.id, answer);
         }
     }
 
@@ -178,31 +271,52 @@ export class WebappSocketConnection {
         return true;
     }
 
-    private async authorize(token: string): Promise<boolean> {
+    private async authorize(): Promise<UserEntity | undefined> {
         if (
             this.user &&
             Date.now() - this.checkedAt < this.timeouts.accessCheckMilliseconds
         ) {
-            this.restartIdleTimer();
-            return true;
+            return this.user;
         }
 
-        this.user = await this.sessions.find(token);
+        this.user = await this.sessions.find(this.token ?? "");
 
         if (!this.user) {
             this.socket.close(webappSocketCloseCodes.unauthorized);
-            return false;
+            return undefined;
         }
 
-        if (!(await isAllowed(this.guard, this.user))) {
+        if (!(await isAllowed(this.app.guard, this.user))) {
             this.socket.close(webappSocketCloseCodes.forbidden);
-            return false;
+            return undefined;
         }
 
         this.checkedAt = Date.now();
-        this.restartIdleTimer();
 
-        return true;
+        return this.user;
+    }
+
+    private finish(): void {
+        if (!this.isOpened || !this.user) {
+            return;
+        }
+
+        this.lifecycle.closed(this, this.user);
+
+        try {
+            this.app.close?.(this.contextOf(this.user));
+        } catch (err) {
+            this.log.error({ err }, "Webapp socket close hook failed");
+        }
+    }
+
+    private contextOf(user: UserEntity): WebappSocketContext {
+        return {
+            user,
+            send: (type, data) => {
+                this.send({ type, data });
+            },
+        };
     }
 
     private restartIdleTimer(): void {
@@ -219,12 +333,18 @@ export class WebappSocketConnection {
         }, milliseconds);
     }
 
-    private send(message: ServerMessage): void {
-        this.socket.send(JSON.stringify(message));
+    private reply(id: number, data: unknown): void {
+        this.send({ type: webappSocketReplyType, id, data });
+    }
+
+    private send(message: WebappSocketMessage): void {
+        if (this.socket.readyState === this.socket.OPEN) {
+            this.socket.send(JSON.stringify(message));
+        }
     }
 }
 
-function parseClientMessage(data: RawData): ClientMessage | undefined {
+function parseMessage(data: RawData): WebappSocketMessage | undefined {
     if (!Buffer.isBuffer(data)) {
         return undefined;
     }
@@ -232,7 +352,9 @@ function parseClientMessage(data: RawData): ClientMessage | undefined {
     try {
         const message: unknown = JSON.parse(data.toString());
 
-        return Value.Check(clientMessageSchema, message) ? message : undefined;
+        return Value.Check(webappSocketMessageSchema, message)
+            ? message
+            : undefined;
     } catch {
         return undefined;
     }

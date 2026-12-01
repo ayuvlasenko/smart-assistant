@@ -1,4 +1,8 @@
-import Fastify, { FastifyInstance, FastifyServerOptions } from "fastify";
+import Fastify, {
+    FastifyInstance,
+    FastifyPluginAsync,
+    FastifyServerOptions,
+} from "fastify";
 import fp from "fastify-plugin";
 import { Redis } from "ioredis";
 import { TestContext } from "node:test";
@@ -22,14 +26,18 @@ interface BuildOptions {
     telegramApiService?: TelegramApiServiceMock;
     environment?: Env["ENVIRONMENT"];
     resourceName?: string;
+    databaseName?: string;
     webappSocketTimeouts?: Partial<WebappSocketTimeouts>;
+    plugins?: FastifyPluginAsync[];
 }
 
 export async function buildTestApp({ t, ...opts }: BuildOptions) {
     const resourceName = opts.resourceName ?? createTestResourceName();
     const telegramApiService =
         opts.telegramApiService ?? buildTelegramApiServiceMock({ t });
-    const { client, databaseName, mongo } = await buildTestMongo();
+    const { client, databaseName, mongo } = await buildTestMongo({
+        databaseName: opts.databaseName,
+    });
 
     t.after(async () => {
         try {
@@ -63,6 +71,10 @@ export async function buildTestApp({ t, ...opts }: BuildOptions) {
         webappSocketTimeouts: opts.webappSocketTimeouts,
     });
 
+    for (const plugin of opts.plugins ?? []) {
+        app.register(plugin);
+    }
+
     await withEnv(
         {
             ENVIRONMENT: opts.environment ?? "production",
@@ -74,7 +86,7 @@ export async function buildTestApp({ t, ...opts }: BuildOptions) {
     );
     await waitUntilNotUnderPressure(app);
 
-    return { app, telegramApiService };
+    return { app, telegramApiService, databaseName };
 }
 
 async function waitUntilNotUnderPressure(app: FastifyInstance): Promise<void> {

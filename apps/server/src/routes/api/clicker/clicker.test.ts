@@ -1,8 +1,8 @@
 import { FastifyInstance, FastifyServerOptions } from "fastify";
 import { Redis } from "ioredis";
 import assert from "node:assert/strict";
-import { once } from "node:events";
 import { describe, it, TestContext } from "node:test";
+import { webappSocketCloseCodes } from "webapp-protocol/webapp-socket-protocol";
 import { Env } from "../../../env.js";
 import { adminGrant } from "../../../plugins/app/access/access-service.js";
 import { BotsRegistry } from "../../../plugins/app/bots/bots-registry.js";
@@ -10,10 +10,7 @@ import {
     clickerModule,
     clickerPlayGrant,
 } from "../../../plugins/app/clicker/clicker-handlers.js";
-import { UsersService } from "../../../plugins/app/users/users-service.js";
-import { WebappSessions } from "../../../plugins/app/webapp/webapp-sessions.js";
 import {
-    webappSocketCloseCodes,
     webappSocketMessageBudget,
     WebappSocketTimeouts,
 } from "../../../plugins/app/webapp/webapp-socket-connection.js";
@@ -21,9 +18,16 @@ import { valkeyKeyPrefixOf } from "../../../plugins/external/kv-valkey.js";
 import { buildTestApp } from "../../../test/helper.js";
 import { createLoggerCollector } from "../../../test/logger-collector.js";
 import { setTestBotModules } from "../../../test/telegram-bot-service-helper.js";
-import { testTelegramBotId } from "../../../test/telegram-fixtures.js";
 import { deleteKeysByPrefix } from "../../../test/valkey.js";
-import { buildWebappInitData } from "../../../test/webapp-fixtures.js";
+import {
+    authOf,
+    closeCodeOfWebappSocket as closeCodeOf,
+    exchangeWithWebappSocket as exchange,
+    listenForWebappSockets,
+    openWebappTestSession,
+    pingOf,
+    sendToWebappSocket as send,
+} from "../../../test/webapp-socket-helper.js";
 
 interface ClickerTestAppOptions {
     modules?: string[];
@@ -38,27 +42,49 @@ interface ClickerTestApp {
 }
 
 void describe("GET /api/clicker/socket", () => {
-    void it("answers ready to the token of a player and pong to every ping", async (t) => {
+    void it("answers the token of a player and every ping with a reply", async (t) => {
         const { connect, openSession } = await buildClickerApp(t);
         const token = await openSession(987655401, [clickerPlayGrant]);
         const socket = await connect();
 
-        assert.deepEqual(await exchange(socket, { type: "auth", token }), {
-            type: "ready",
+        assert.deepEqual(await exchange(socket, authOf(token)), {
+            type: "reply",
+            id: 0,
+            data: {},
         });
 
         const before = Date.now();
-        const pong = await exchange(socket, { type: "ping", id: 7 });
+        const pong = await exchange(socket, pingOf(7));
+        const { time } = pong.data as { time: number };
 
-        assert.deepEqual(pong, { type: "pong", id: 7, time: pong.time });
-        assert.ok(pong.time >= before && pong.time <= Date.now());
+        assert.deepEqual(pong, { type: "reply", id: 7, data: { time } });
+        assert.ok(time >= before && time <= Date.now());
+    });
+
+    void it("answers the time request of a player", async (t) => {
+        const { connect, openSession } = await buildClickerApp(t);
+        const token = await openSession(987655411, [clickerPlayGrant]);
+        const socket = await connect();
+
+        await exchange(socket, authOf(token));
+
+        const before = Date.now();
+        const answer = await exchange(socket, {
+            type: "time",
+            id: 3,
+            data: {},
+        });
+        const { time } = answer.data as { time: number };
+
+        assert.deepEqual(answer, { type: "reply", id: 3, data: { time } });
+        assert.ok(time >= before && time <= Date.now());
     });
 
     void it("closes with 4401 for a token it does not know", async (t) => {
         const { connect } = await buildClickerApp(t);
         const socket = await connect();
 
-        send(socket, { type: "auth", token: `1.${"a".repeat(43)}` });
+        send(socket, authOf(`1.${"a".repeat(43)}`));
 
         assert.equal(
             await closeCodeOf(socket),
@@ -71,7 +97,7 @@ void describe("GET /api/clicker/socket", () => {
         const token = await openSession(987655402);
         const socket = await connect();
 
-        send(socket, { type: "auth", token });
+        send(socket, authOf(token));
 
         assert.equal(
             await closeCodeOf(socket),
@@ -86,7 +112,7 @@ void describe("GET /api/clicker/socket", () => {
         const token = await openSession(987655403, [adminGrant]);
         const socket = await connect();
 
-        send(socket, { type: "auth", token });
+        send(socket, authOf(token));
 
         assert.equal(
             await closeCodeOf(socket),
@@ -101,13 +127,13 @@ void describe("GET /api/clicker/socket", () => {
         const token = await openSession(987655404, [clickerPlayGrant]);
         const socket = await connect();
 
-        await exchange(socket, { type: "auth", token });
+        await exchange(socket, authOf(token));
         await setTestBotModules(
             app,
             app.getDecorator<BotsRegistry>("botsRegistry").rootId,
             [],
         );
-        send(socket, { type: "ping" });
+        send(socket, pingOf(1));
 
         assert.equal(
             await closeCodeOf(socket),
@@ -122,12 +148,12 @@ void describe("GET /api/clicker/socket", () => {
         const token = await openSession(987655405, [clickerPlayGrant]);
         const socket = await connect();
 
-        await exchange(socket, { type: "auth", token });
+        await exchange(socket, authOf(token));
         await deleteKeysByPrefix(
             app.getDecorator<Redis>("valkey"),
             valkeyKeyPrefixOf(app.getDecorator<Env>("config").RESOURCE_NAME),
         );
-        send(socket, { type: "ping" });
+        send(socket, pingOf(1));
 
         assert.equal(
             await closeCodeOf(socket),
@@ -140,17 +166,14 @@ void describe("GET /api/clicker/socket", () => {
         const token = await openSession(987655409, [clickerPlayGrant]);
         const socket = await connect();
 
-        await exchange(socket, { type: "auth", token });
+        await exchange(socket, authOf(token));
         await setTestBotModules(
             app,
             app.getDecorator<BotsRegistry>("botsRegistry").rootId,
             [],
         );
 
-        assert.equal(
-            (await exchange(socket, { type: "ping", id: 1 })).type,
-            "pong",
-        );
+        assert.equal((await exchange(socket, pingOf(1))).type, "reply");
     });
 
     void it("closes with 4429 when a socket sends more messages than its budget", async (t) => {
@@ -159,13 +182,13 @@ void describe("GET /api/clicker/socket", () => {
         const socket = await connect();
         let pongs = 0;
 
-        await exchange(socket, { type: "auth", token });
+        await exchange(socket, authOf(token));
         socket.addEventListener("message", () => {
             pongs += 1;
         });
 
         for (let id = 0; id < webappSocketMessageBudget.burst * 3; id += 1) {
-            send(socket, { type: "ping", id });
+            send(socket, pingOf(id));
         }
 
         assert.equal(
@@ -179,7 +202,7 @@ void describe("GET /api/clicker/socket", () => {
         const { connect } = await buildClickerApp(t);
         const socket = await connect();
 
-        send(socket, { type: "ping" });
+        send(socket, pingOf(1));
 
         assert.equal(
             await closeCodeOf(socket),
@@ -206,7 +229,7 @@ void describe("GET /api/clicker/socket", () => {
         const token = await openSession(987655406, [clickerPlayGrant]);
         const socket = await connect();
 
-        await exchange(socket, { type: "auth", token });
+        await exchange(socket, authOf(token));
 
         assert.equal(await closeCodeOf(socket), webappSocketCloseCodes.idle);
     });
@@ -228,8 +251,8 @@ void describe("GET /api/clicker/socket", () => {
         const token = await openSession(987655407, [clickerPlayGrant]);
         const socket = await connect();
 
-        await exchange(socket, { type: "auth", token });
-        send(socket, { type: "auth", token });
+        await exchange(socket, authOf(token));
+        send(socket, authOf(token));
 
         assert.equal(
             await closeCodeOf(socket),
@@ -245,7 +268,7 @@ void describe("GET /api/clicker/socket", () => {
         const token = await openSession(987655408, [clickerPlayGrant]);
         const socket = await connect();
 
-        await exchange(socket, { type: "auth", token });
+        await exchange(socket, authOf(token));
         socket.close(1000);
         await closeCodeOf(socket);
         await waitFor(() =>
@@ -274,8 +297,7 @@ async function buildClickerApp(
         logger,
         webappSocketTimeouts: timeouts,
     });
-    const sessions = app.getDecorator<WebappSessions>("webappSessions");
-    const address = await app.listen({ host: "127.0.0.1", port: 0 });
+    const connect = await listenForWebappSockets(t, app, "/api/clicker/socket");
 
     await setTestBotModules(
         app,
@@ -285,75 +307,10 @@ async function buildClickerApp(
 
     return {
         app,
-        connect: async () => {
-            const socket = new WebSocket(
-                `${address.replace("http", "ws")}/api/clicker/socket`,
-            );
-
-            t.after(() => {
-                socket.close();
-            });
-            await once(socket, "open");
-
-            return socket;
-        },
-        openSession: async (telegramUserId, grants = []) => {
-            const token = await sessions.open(
-                testTelegramBotId,
-                buildWebappInitData({
-                    user: { id: telegramUserId, first_name: "Ann" },
-                }),
-            );
-            const user = token ? await sessions.find(token) : undefined;
-
-            assert.ok(token);
-            assert.ok(user);
-
-            if (grants.length) {
-                await app
-                    .getDecorator<UsersService>("usersService")
-                    .grantAccess(user._id, grants);
-            }
-
-            return token;
-        },
+        connect,
+        openSession: async (telegramUserId, grants) =>
+            (await openWebappTestSession(app, telegramUserId, grants)).token,
     };
-}
-
-function send(socket: WebSocket, message: unknown): void {
-    socket.send(JSON.stringify(message));
-}
-
-async function exchange(
-    socket: WebSocket,
-    message: unknown,
-): Promise<{ type: string; id?: number; time: number }> {
-    const answer = Promise.race([
-        once(socket, "message"),
-        once(socket, "close").then(() => {
-            throw new Error("The socket closed before it answered");
-        }),
-    ]);
-
-    send(socket, message);
-
-    const [event] = (await answer) as [MessageEvent<string>];
-
-    return JSON.parse(event.data) as {
-        type: string;
-        id?: number;
-        time: number;
-    };
-}
-
-async function closeCodeOf(socket: WebSocket): Promise<number> {
-    if (socket.readyState === socket.CLOSED) {
-        throw new Error("The socket is closed already");
-    }
-
-    const [event] = (await once(socket, "close")) as [CloseEvent];
-
-    return event.code;
 }
 
 async function waitFor(condition: () => boolean): Promise<void> {

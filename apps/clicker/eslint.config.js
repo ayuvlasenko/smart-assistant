@@ -13,5 +13,26 @@ export default defineConfig([
                 sourceType: "module",
             },
         },
+        rules: {
+            "no-restricted-imports": [
+                "error",
+                {
+                    paths: [
+                        {
+                            name: "@sinclair/typebox",
+                            importNames: ["Type"],
+                            message:
+                                "Import each builder by its name: Type puts every builder into the bundle of the page.",
+                        },
+                        {
+                            name: "@sinclair/typebox/value",
+                            importNames: ["Value"],
+                            message:
+                                "Import Check by its name: Value puts every function into the bundle of the page.",
+                        },
+                    ],
+                },
+            ],
+        },
     },
 ]);

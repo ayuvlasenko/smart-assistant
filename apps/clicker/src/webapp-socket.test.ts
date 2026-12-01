@@ -1,14 +1,36 @@
+import { Object as TObject, String as TString } from "@sinclair/typebox";
 import assert from "node:assert/strict";
-import { describe, it, TestContext } from "node:test";
+import { describe, it, type TestContext } from "node:test";
+import type { WebappSocketProtocol } from "webapp-protocol/webapp-socket-protocol";
 import { SessionRefusedError } from "./clicker-session.ts";
 import {
-    ClickerSocket,
-    ClickerSocketStatus,
-    clickerSocketTimings,
-} from "./clicker-socket.ts";
+    WebappSocket,
+    type WebappSocketStatus,
+    webappSocketTimings,
+} from "./webapp-socket.ts";
+
+const probeProtocol = {
+    name: "probe",
+    requests: {
+        echo: {
+            data: TObject({ text: TString() }),
+            reply: TObject({ text: TString() }),
+        },
+        note: { data: TObject({ text: TString() }) },
+    },
+    events: {
+        hello: TObject({ from: TString() }),
+    },
+} satisfies WebappSocketProtocol;
+
+interface SentMessage {
+    type: string;
+    id?: number;
+    data?: unknown;
+}
 
 class FakeSocket {
-    readonly sent: unknown[] = [];
+    readonly sent: SentMessage[] = [];
     readyState = 0;
     isClosedByClient = false;
     onopen: (() => void) | null = null;
@@ -16,7 +38,7 @@ class FakeSocket {
     onclose: ((event: { code: number }) => void) | null = null;
 
     send(data: string): void {
-        this.sent.push(JSON.parse(data));
+        this.sent.push(JSON.parse(data) as SentMessage);
     }
 
     close(): void {
@@ -33,57 +55,144 @@ class FakeSocket {
         this.onmessage?.({ data: JSON.stringify(message) });
     }
 
+    reply(data: unknown): void {
+        this.answer({ type: "reply", id: this.sent.at(-1)?.id, data });
+    }
+
     closeFromServer(code: number): void {
         this.readyState = 3;
         this.onclose?.({ code });
     }
 }
 
-const secondRetryMilliseconds = clickerSocketTimings.firstRetryMilliseconds * 2;
+const secondRetryMilliseconds = webappSocketTimings.firstRetryMilliseconds * 2;
 
 interface Harness {
-    socket: ClickerSocket;
+    socket: WebappSocket<typeof probeProtocol>;
     sockets: FakeSocket[];
-    statuses: ClickerSocketStatus[];
+    statuses: WebappSocketStatus[];
     sessions: { count: number };
     connect: () => Promise<FakeSocket>;
 }
 
-void describe("ClickerSocket", () => {
-    void it("sends the token of the session first and gets ready", async (t) => {
-        const { connect, statuses } = build(t);
-        const fake = await connect();
+void describe("WebappSocket", () => {
+    void it("sends the token of the session first and gets ready after its reply", async (t) => {
+        const { socket, sockets, statuses } = build(t);
 
-        assert.deepEqual(fake.sent, [{ type: "auth", token: "token-1" }]);
+        socket.start();
+        await settle();
+
+        const [fake] = sockets;
+
+        assert.ok(fake);
+        fake.open();
+
+        assert.deepEqual(fake.sent, [
+            { type: "auth", id: 1, data: { token: "token-1" } },
+        ]);
+        assert.deepEqual(statuses, ["connecting"]);
+
+        fake.reply({});
+        await settle();
+
         assert.deepEqual(statuses, ["connecting", "ready"]);
     });
 
-    void it("answers a ping with the round trip and the time of the server", async (t) => {
+    void it("resolves a request with the reply of the server", async (t) => {
         const { socket, connect } = build(t);
         const fake = await connect();
-        const pong = socket.ping();
+        const reply = socket.request("echo", { text: "tap" });
 
-        t.mock.timers.tick(40);
-        fake.answer({ type: "pong", id: 1, time: 1_796_150_000_000 });
-
-        assert.deepEqual(fake.sent.at(-1), { type: "ping", id: 1 });
-        assert.deepEqual(await pong, {
-            roundTripMilliseconds: 40,
-            serverTime: 1_796_150_000_000,
+        assert.deepEqual(fake.sent.at(-1), {
+            type: "echo",
+            id: 2,
+            data: { text: "tap" },
         });
+
+        fake.reply({ text: "tap" });
+
+        assert.deepEqual(await reply, { text: "tap" });
+    });
+
+    void it("rejects a request whose reply does not fit the protocol", async (t) => {
+        const { socket, connect } = build(t);
+        const fake = await connect();
+        const reply = socket.request("echo", { text: "tap" });
+
+        fake.reply({ text: 5 });
+
+        await assert.rejects(reply, /The reply to "echo" is not valid/);
+    });
+
+    void it("rejects a request that gets no reply in time and keeps the socket", async (t) => {
+        const { socket, sockets, connect } = build(t);
+
+        await connect();
+
+        const reply = socket.request("echo", { text: "tap" });
+
+        t.mock.timers.tick(webappSocketTimings.replyMilliseconds);
+
+        await assert.rejects(reply, /The server did not answer "echo"/);
+        assert.equal(sockets.length, 1);
+    });
+
+    void it("sends a message without a reply", async (t) => {
+        const { socket, connect } = build(t);
+        const fake = await connect();
+
+        assert.equal(socket.send("note", { text: "tap" }), true);
+        assert.deepEqual(fake.sent.at(-1), {
+            type: "note",
+            data: { text: "tap" },
+        });
+    });
+
+    void it("sends nothing while it is not ready", async (t) => {
+        const { socket, sockets } = build(t);
+
+        socket.start();
+        await settle();
+        sockets[0]?.open();
+
+        assert.equal(socket.send("note", { text: "tap" }), false);
+        await assert.rejects(
+            socket.request("echo", { text: "tap" }),
+            /The socket is not ready/,
+        );
+        assert.equal(sockets[0]?.sent.length, 1);
+    });
+
+    void it("gives an event of the server to its listeners until they leave", async (t) => {
+        const { socket, connect } = build(t);
+        const fake = await connect();
+        const heard: string[] = [];
+        const leave = socket.on("hello", ({ from }) => heard.push(from));
+
+        fake.answer({ type: "hello", data: { from: "first" } });
+        leave();
+        fake.answer({ type: "hello", data: { from: "second" } });
+
+        assert.deepEqual(heard, ["first"]);
     });
 
     void it("ignores a message that it does not know", async (t) => {
         const { socket, statuses, connect } = build(t);
         const fake = await connect();
-        const pong = socket.ping();
+        const heard: string[] = [];
+        const reply = socket.request("echo", { text: "tap" });
 
+        socket.on("hello", ({ from }) => heard.push(from));
         fake.onmessage?.({ data: "not json" });
-        fake.answer({ type: "reward", coins: 5 });
-        fake.answer({ type: "pong", id: 1, time: "now" });
-        fake.answer({ type: "pong", id: 1, time: 7 });
+        fake.answer({ type: "reward", data: { coins: 5 } });
+        fake.answer({ type: "constructor", data: {} });
+        fake.answer({ type: "hello", data: { from: 5 } });
+        fake.answer({ type: "reply", id: 99, data: { text: "another" } });
+        fake.answer({ kind: "hello" });
+        fake.reply({ text: "tap" });
 
-        assert.equal((await pong).serverTime, 7);
+        assert.deepEqual(await reply, { text: "tap" });
+        assert.deepEqual(heard, []);
         assert.deepEqual(statuses, ["connecting", "ready"]);
     });
 
@@ -92,7 +201,7 @@ void describe("ClickerSocket", () => {
         const fake = await connect();
 
         fake.closeFromServer(1006);
-        t.mock.timers.tick(clickerSocketTimings.firstRetryMilliseconds - 1);
+        t.mock.timers.tick(webappSocketTimings.firstRetryMilliseconds - 1);
         await settle();
 
         assert.equal(sockets.length, 1);
@@ -120,37 +229,48 @@ void describe("ClickerSocket", () => {
         ]);
     });
 
+    void it("rejects the requests that wait when the socket drops", async (t) => {
+        const { socket, connect } = build(t);
+        const fake = await connect();
+        const reply = socket.request("echo", { text: "tap" });
+
+        fake.closeFromServer(1006);
+
+        await assert.rejects(reply, /The socket closed/);
+    });
+
     void it("opens a new session after the server closes with 4401", async (t) => {
         const { sockets, sessions, connect } = build(t);
         const fake = await connect();
 
         fake.closeFromServer(4401);
-        t.mock.timers.tick(clickerSocketTimings.firstRetryMilliseconds);
+        t.mock.timers.tick(webappSocketTimings.firstRetryMilliseconds);
         await settle();
         sockets[1]?.open();
 
         assert.equal(sessions.count, 2);
         assert.deepEqual(sockets[1]?.sent, [
-            { type: "auth", token: "token-2" },
+            { type: "auth", id: 2, data: { token: "token-2" } },
         ]);
     });
 
-    void it("connects once after the socket closes while a ping waits for its pong", async (t) => {
+    void it("connects once after the socket closes while a ping waits for its reply", async (t) => {
         const { sockets, statuses, connect } = build(t);
         const fake = await connect();
 
-        t.mock.timers.tick(clickerSocketTimings.heartbeatMilliseconds);
+        t.mock.timers.tick(webappSocketTimings.heartbeatMilliseconds);
         fake.closeFromServer(1006);
         await settle();
 
         assert.equal(sockets.length, 1);
         assert.equal(statuses.at(-1), "waiting");
 
-        t.mock.timers.tick(clickerSocketTimings.firstRetryMilliseconds);
+        t.mock.timers.tick(webappSocketTimings.firstRetryMilliseconds);
         await settle();
         sockets[1]?.open();
-        sockets[1]?.answer({ type: "ready" });
-        t.mock.timers.tick(clickerSocketTimings.maxRetryMilliseconds);
+        sockets[1]?.reply({});
+        await settle();
+        t.mock.timers.tick(webappSocketTimings.maxRetryMilliseconds);
         await settle();
 
         assert.equal(sockets.length, 2);
@@ -165,7 +285,7 @@ void describe("ClickerSocket", () => {
         socket.resume();
         fake.closeFromServer(4401);
         await settle();
-        t.mock.timers.tick(clickerSocketTimings.firstRetryMilliseconds);
+        t.mock.timers.tick(webappSocketTimings.firstRetryMilliseconds);
         await settle();
 
         assert.equal(sessions.count, 2);
@@ -177,7 +297,7 @@ void describe("ClickerSocket", () => {
         const fake = await connect();
 
         fake.closeFromServer(4403);
-        t.mock.timers.tick(clickerSocketTimings.maxRetryMilliseconds);
+        t.mock.timers.tick(webappSocketTimings.maxRetryMilliseconds);
         await settle();
 
         assert.equal(sockets.length, 1);
@@ -191,7 +311,7 @@ void describe("ClickerSocket", () => {
 
         socket.start();
         await settle();
-        t.mock.timers.tick(clickerSocketTimings.maxRetryMilliseconds);
+        t.mock.timers.tick(webappSocketTimings.maxRetryMilliseconds);
         await settle();
 
         assert.equal(sockets.length, 0);
@@ -212,29 +332,29 @@ void describe("ClickerSocket", () => {
 
         socket.start();
         await settle();
-        t.mock.timers.tick(clickerSocketTimings.firstRetryMilliseconds);
+        t.mock.timers.tick(webappSocketTimings.firstRetryMilliseconds);
         await settle();
 
         assert.equal(sockets.length, 1);
     });
 
-    void it("pings on a timer and connects again when no pong comes", async (t) => {
+    void it("pings on a timer and connects again when no reply comes", async (t) => {
         const { sockets, connect } = build(t);
         const fake = await connect();
 
-        t.mock.timers.tick(clickerSocketTimings.heartbeatMilliseconds);
-        fake.answer({ type: "pong", id: 1, time: 0 });
+        t.mock.timers.tick(webappSocketTimings.heartbeatMilliseconds);
+        fake.reply({ time: 0 });
         await settle();
-        t.mock.timers.tick(clickerSocketTimings.heartbeatMilliseconds);
+        t.mock.timers.tick(webappSocketTimings.heartbeatMilliseconds);
         await settle();
 
         assert.deepEqual(fake.sent.slice(1), [
-            { type: "ping", id: 1 },
-            { type: "ping", id: 2 },
+            { type: "ping", id: 2, data: {} },
+            { type: "ping", id: 3, data: {} },
         ]);
         assert.equal(sockets.length, 1);
 
-        t.mock.timers.tick(clickerSocketTimings.pongMilliseconds);
+        t.mock.timers.tick(webappSocketTimings.replyMilliseconds);
         await settle();
 
         assert.equal(fake.isClosedByClient, true);
@@ -247,7 +367,7 @@ void describe("ClickerSocket", () => {
         socket.start();
         await settle();
         sockets[0]?.open();
-        t.mock.timers.tick(clickerSocketTimings.connectMilliseconds);
+        t.mock.timers.tick(webappSocketTimings.connectMilliseconds);
         await settle();
 
         assert.equal(sockets[0]?.isClosedByClient, true);
@@ -265,8 +385,9 @@ void describe("ClickerSocket", () => {
         assert.equal(sockets.length, 2);
 
         sockets[1]?.open();
-        sockets[1]?.answer({ type: "ready" });
-        t.mock.timers.tick(clickerSocketTimings.maxRetryMilliseconds);
+        sockets[1]?.reply({});
+        await settle();
+        t.mock.timers.tick(webappSocketTimings.maxRetryMilliseconds);
         await settle();
 
         assert.equal(sockets.length, 2);
@@ -277,15 +398,15 @@ void describe("ClickerSocket", () => {
         const alive = await connect();
 
         socket.resume();
-        alive.answer({ type: "pong", id: 1, time: 0 });
+        alive.reply({ time: 0 });
         await settle();
-        t.mock.timers.tick(clickerSocketTimings.resumePongMilliseconds);
+        t.mock.timers.tick(webappSocketTimings.resumeReplyMilliseconds);
         await settle();
 
         assert.equal(sockets.length, 1);
 
         socket.resume();
-        t.mock.timers.tick(clickerSocketTimings.resumePongMilliseconds);
+        t.mock.timers.tick(webappSocketTimings.resumeReplyMilliseconds);
         await settle();
 
         assert.equal(alive.isClosedByClient, true);
@@ -298,23 +419,41 @@ void describe("ClickerSocket", () => {
 
         socket.stop();
         socket.resume();
-        t.mock.timers.tick(clickerSocketTimings.maxRetryMilliseconds);
+        t.mock.timers.tick(webappSocketTimings.maxRetryMilliseconds);
         await settle();
 
         assert.equal(fake.isClosedByClient, true);
         assert.equal(sockets.length, 1);
     });
+
+    void it("refuses a protocol that uses a type of the transport", () => {
+        assert.throws(
+            () =>
+                new WebappSocket({
+                    url: "wss://foo.bar/socket",
+                    protocol: {
+                        name: "broken",
+                        requests: { auth: { data: TObject({}) } },
+                        events: {},
+                    },
+                    openSession: async () => "token",
+                    onStatus: () => undefined,
+                }),
+            /reserved types auth/,
+        );
+    });
 });
 
 function build(t: TestContext, openSession?: () => string): Harness {
     const sockets: FakeSocket[] = [];
-    const statuses: ClickerSocketStatus[] = [];
+    const statuses: WebappSocketStatus[] = [];
     const sessions = { count: 0 };
 
     t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
 
-    const socket = new ClickerSocket({
-        url: "wss://foo.bar/api/clicker/socket",
+    const socket = new WebappSocket({
+        url: "wss://foo.bar/api/probe/socket",
+        protocol: probeProtocol,
         openSession: async () => {
             sessions.count += 1;
 
@@ -344,7 +483,8 @@ function build(t: TestContext, openSession?: () => string): Harness {
 
             assert.ok(fake);
             fake.open();
-            fake.answer({ type: "ready" });
+            fake.reply({});
+            await settle();
 
             return fake;
         },

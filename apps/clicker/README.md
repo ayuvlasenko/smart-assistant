@@ -1,10 +1,11 @@
 # Clicker
 
-This directory is the page of the clicker Mini App: a Preact page that signs the user in with the init data of Telegram and keeps a WebSocket to the server. It has no game yet: it shows the state of the connection and a `Ping` button. The server side of the session and of the socket is in [Webapp](../server/src/plugins/app/webapp/README.md).
+This directory is the page of the clicker Mini App: a Preact page that signs the user in with the init data of Telegram and keeps a WebSocket to the server. It has no game yet: it shows the state of the connection and a `Ping` button. The server side of the session and of the socket is in [Webapp](../server/src/plugins/app/webapp/README.md), and the messages that both sides share are in [Webapp protocol](../../packages/webapp-protocol/README.md).
 
 - [Constraints](#constraints)
 - [Running it](#running-it)
 - [Launch](#launch)
+- [Messages](#messages)
 - [Reconnect](#reconnect)
 - [Serving](#serving)
 - [Files](#files)
@@ -29,35 +30,56 @@ In a browser the page only says to open it from the bot, because it has no init 
 
 1. `/play` of the bot, or its menu button, opens `https://<origin>/clicker/?bot=<telegramId>`.
 2. `readClickerLaunch` takes the bot from the query and `initData` from `Telegram.WebApp`. Without one of them the page shows `Open the game from the bot in Telegram.`
-3. `ClickerSocket` posts the launch to `POST /api/webapp/session` through `openClickerSession` and keeps the token in memory. The request gives up after 8 s without an answer, `clickerSessionTimeoutMilliseconds`. The page stores nothing on the device: Telegram gives init data again on every launch.
+3. `WebappSocket` posts the launch to `POST /api/webapp/session` through `openClickerSession` and keeps the token in memory. The request gives up after 8 s without an answer, `clickerSessionTimeoutMilliseconds`, and an answer that does not fit `webappSessionSchema` counts as a failed request. The page stores nothing on the device: Telegram gives init data again on every launch.
+
+## Messages
+
+`WebappSocket` in `src/webapp-socket.ts` takes a protocol of `packages/webapp-protocol` and gives the page its three kinds of messages, with the types of the protocol:
+
+```ts
+const socket = new WebappSocket({
+    protocol: clickerProtocol,
+    url,
+    openSession,
+    onStatus,
+});
+
+const { time } = await socket.request("time", {});
+```
+
+- `request(type, data)` sends a request that has a `reply` and resolves with the reply. It rejects when the socket is not ready, when no reply comes in 5 s, when the reply does not fit the schema of the protocol, and when the socket drops while it waits.
+- `send(type, data)` sends a request without a `reply`. It returns `false` and sends nothing when the socket is not ready: the page keeps no queue of messages.
+- `on(type, listener)` calls the listener for every event of that type and returns a function that removes it.
+
+`Ping` of the screen is the request `time` of `clickerProtocol`: it shows the round trip and the clock of the server. The socket checks every message of the server against the protocol and ignores one that does not fit, so a page of an older build survives a message that a newer server sends.
 
 ## Reconnect
 
 **Problem.** The socket of a page on a phone ends in ways that send no close event: the user minimizes the Mini App or switches to another application, and the system stops the timers and the network of the page; the network changes; a pod of the server stops. A page that waits for a close event then shows a connection that no longer exists. How long each Telegram client keeps a hidden page running was not measured.
 
-**Idea.** The page trusts the socket only while pongs come. It pings on a timer, pings at once when the page comes back, and replaces a socket that does not answer without waiting for its close event.
+**Idea.** The page trusts the socket only while the replies to its pings come. It pings on a timer, pings at once when the page comes back, and replaces a socket that does not answer without waiting for its close event.
 
-**Data.** `clickerSocketTimings`:
+**Data.** `webappSocketTimings`:
 
-| Timing                   | Value | Meaning                                             |
-| ------------------------ | ----- | --------------------------------------------------- |
-| `connectMilliseconds`    | 8 s   | From the creation of a socket to `ready`            |
-| `heartbeatMilliseconds`  | 25 s  | Between two pings of a ready socket                 |
-| `pongMilliseconds`       | 5 s   | The wait for the pong of a timer ping               |
-| `resumePongMilliseconds` | 1.5 s | The wait for the pong after the page comes back     |
-| `firstRetryMilliseconds` | 0.5 s | The first delay before a new connection; it doubles |
-| `maxRetryMilliseconds`   | 10 s  | The longest delay                                   |
+| Timing                    | Value | Meaning                                                   |
+| ------------------------- | ----- | --------------------------------------------------------- |
+| `connectMilliseconds`     | 8 s   | From the creation of a socket to the reply to its token   |
+| `heartbeatMilliseconds`   | 25 s  | Between two pings of a ready socket                       |
+| `replyMilliseconds`       | 5 s   | The wait for the reply to a request and to a timer ping   |
+| `resumeReplyMilliseconds` | 1.5 s | The wait for the reply to the ping after the page is back |
+| `firstRetryMilliseconds`  | 0.5 s | The first delay before a new connection; it doubles       |
+| `maxRetryMilliseconds`    | 10 s  | The longest delay                                         |
 
 The real delay is 50 to 100 % of the value, so the pages of a stopped pod do not come back in one moment. The server closes a socket that is silent for 60 s, so the 25 s ping also keeps the socket open.
 
 **Walk-through.** The user minimizes the Mini App for ten minutes and opens it again.
 
 1. The system stops the page. The server gets no ping and closes the socket with `4408` after 60 s.
-2. The user comes back. `activated` of Telegram, `visibilitychange` or `online` calls `ClickerSocket.resume`.
-3. The socket still looks ready, so `resume` pings it and waits 1.5 s. No pong comes, and the page drops the socket and connects again at once.
-4. The new socket sends the token that the page kept. The session lives for 1 h after its last use, so the server answers `ready`. After more than an hour the session is gone: the server closes with `4401`, and the page opens a new session from the same init data and connects again.
+2. The user comes back. `activated` of Telegram, `visibilitychange` or `online` calls `WebappSocket.resume`.
+3. The socket still looks ready, so `resume` pings it and waits 1.5 s. No reply comes, and the page drops the socket and connects again at once.
+4. The new socket sends the token that the page kept. The session lives for 1 h after its last use, so the server answers and the socket is ready. After more than an hour the session is gone: the server closes with `4401`, and the page opens a new session from the same init data and connects again.
 
-**Edge cases.** The statuses are `connecting`, `ready`, `waiting`, `expired` and `forbidden`. `4403` ends with `forbidden`. A `400` or a `401` of the session request ends with `expired`: the bot of the URL or the init data is not valid, or init data is older than 24 h, and only a new launch gives a new one. Both stop the socket for good. Every other close, a failed session request and one that got no answer in time wait and try again. A socket that closes while a ping waits for its pong connects once: the ping fails with its socket and starts no connection of its own. `resume` while the page waits for its next try connects at once. A ping of the `Ping` button and of the timer share one counter, and every pong carries the `id` of its ping. The page checks every message of the server against `serverMessageSchema` and ignores one that does not fit, so a page of an older build survives a message that a newer server sends. It checks the answer of the session request too, and an answer without a token counts as a failed request. After a reconnect the page asks nothing about what it missed: there is no state to catch up on yet.
+**Edge cases.** The statuses are `connecting`, `ready`, `waiting`, `expired` and `forbidden`. `4403` ends with `forbidden`. A `400` or a `401` of the session request ends with `expired`: the bot of the URL or the init data is not valid, or init data is older than 24 h, and only a new launch gives a new one. Both stop the socket for good. Every other close, a failed session request and one that got no answer in time wait and try again. A socket that closes while a ping waits for its reply connects once: the ping fails with its socket and starts no connection of its own. A request of the page that waits then is rejected, and the page does not send it again. `resume` while the page waits for its next try connects at once. Every request and every ping takes its `id` from one counter, and a reply carries the `id` of its request. After a reconnect the page asks nothing about what it missed: there is no state to catch up on yet.
 
 ## Serving
 
@@ -81,6 +103,6 @@ The real delay is 50 to 100 % of the value, so the pages of a stopped pod do not
 | `index.html`, `src/main.tsx`             | The page and its start                                  | [Launch](#launch)       |
 | `src/clicker-app.tsx`, `src/clicker.css` | The screen, its state and the events that resume        | [Reconnect](#reconnect) |
 | `src/clicker-session.ts`                 | The launch of the page and the session request          | [Launch](#launch)       |
-| `src/clicker-socket.ts`                  | The socket: the token, the pings and the reconnect      | [Reconnect](#reconnect) |
+| `src/webapp-socket.ts`                   | The socket: the token, the messages and the reconnect   | [Messages](#messages)   |
 | `src/telegram-web-app.ts`                | `Telegram.WebApp`, or nothing when the script is absent | [Launch](#launch)       |
 | `sws.toml`, `../../clicker.dockerfile`   | The static server and its image                         | [Serving](#serving)     |

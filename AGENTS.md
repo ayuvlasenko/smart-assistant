@@ -38,6 +38,7 @@ After the first push of a pull request, wait for the CI `deploy` job with `gh pr
 - Before you change a domain, read its `README.md` if it has one.
 - `apps/clicker/README.md`: the page of the clicker Mini App, its reconnect and how it is served.
 - `apps/server/migrations/README.md`: how a migration runs in CI and in the tests.
+- `packages/webapp-protocol/README.md`: the messages that a page and the server share, and how each side loads the package.
 - `docs/backlog/`: known problems that are not being fixed now, one file per item.
 
 Keep a README in line with the code you change. A README explains how a mechanism works and why; this file keeps only the rules. Follow the `write-docs` skill in `.agents/skills/` when you write or restructure documentation.
@@ -107,7 +108,8 @@ Read `plugins/app/webapp/README.md` before you add a route or a socket for a Min
 
 - Put the guard of the domain on every route and socket of a page: a session only names the user. A banned user and a user without the grant get a session too.
 - Accept a socket with `webappSockets.accept` before any `await` in the handler, and send its token as the first message, never in the URL.
-- Count a new kind of socket message in the budget of the socket, as `WebappSocketConnection` does on arrival: the HTTP rate limit counts only the request that opens the socket.
+- Declare every message of a page in `packages/webapp-protocol`, and handle a request in `requests` of the `WebappSocketApp` of its domain. Never read the messages of a socket in a route: the transport counts the budget, checks the access and keeps the order there.
+- In `packages/webapp-protocol` and `apps/clicker`, import a TypeBox builder and `Check` by name. `no-restricted-imports` refuses `Type` and `Value` there: they put every function of TypeBox into the bundle of a page.
 - Never log init data or a session token: each signs the user in until it expires.
 - Build the URL of a page with `resolveWebappUrl`, never by hand: the origin differs between production, a preview and local work.
 
@@ -144,6 +146,7 @@ Read `plugins/app/webapp/README.md` before you add a route or a socket for a Min
 - The liveness probe reads `/live`, which calls nothing outside the process and skips `@fastify/under-pressure` through `pressureExemptConfig`. `/status` checks MongoDB and Valkey and serves the startup and readiness probes. Never point liveness at a check of an external system: an outage then restarts every pod at once and fixes nothing.
 - Every resource prefixes its Valkey keys with `smart-assistant:<RESOURCE_NAME>:` through the `keyPrefix` option in `kv-valkey.ts`, so preview resources share `valkey-dev` safely. Code passes keys without the prefix; only `SCAN` patterns and the keys it returns carry the full key.
 - `server.dockerfile` and `clicker.dockerfile` each copy the `package.json` of every workspace: pnpm refuses `--frozen-lockfile` when a project of the lockfile is missing. A new workspace needs a `COPY` line in both.
+- Keep `NODE_OPTIONS=--conditions=compiled` in `server.dockerfile`, and build `webapp-protocol` there before `pnpm deploy`: a deploy copies only the compiled files of the package, and without the condition the server fails at its start with `ERR_MODULE_NOT_FOUND`.
 - `apps/clicker/sws.toml` sets the `Content-Security-Policy` of the clicker page. A new origin for a script, an image, a font or a socket needs an entry there: the tests do not load the page, and the browser reports a blocked request only in its console.
 - `ENVIRONMENT` (`production` | `preview`) is required. The chart sets `production` for `resourceName: main` and `preview` for every other resource; use `preview` in the root `.env` for local development.
 - The `s3` client of `plugins/external/s3.ts` and the five `S3_*` variables of `src/env.ts` have no reader yet: they are kept for a planned feature. Do not remove them as dead code.

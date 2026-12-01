@@ -1,13 +1,17 @@
 import { signal } from "@preact/signals";
+import { clickerProtocol } from "webapp-protocol/clicker-protocol";
 import { openClickerSession, readClickerLaunch } from "./clicker-session.ts";
-import {
-    ClickerPong,
-    ClickerSocket,
-    ClickerSocketStatus,
-} from "./clicker-socket.ts";
 import { readTelegramWebApp } from "./telegram-web-app.ts";
+import { WebappSocket, type WebappSocketStatus } from "./webapp-socket.ts";
 
-type ClickerStatus = ClickerSocketStatus | "outside";
+type ClickerSocket = WebappSocket<typeof clickerProtocol>;
+
+type ClickerStatus = WebappSocketStatus | "outside";
+
+interface ClickerPong {
+    roundTripMilliseconds: number;
+    serverTime: number;
+}
 
 interface ClickerAppProps {
     readonly socket: ClickerSocket | undefined;
@@ -35,7 +39,8 @@ export function startClicker(): ClickerSocket | undefined {
         return undefined;
     }
 
-    const socket = new ClickerSocket({
+    const socket = new WebappSocket({
+        protocol: clickerProtocol,
         url: `${window.location.origin.replace("http", "ws")}/api/clicker/socket`,
         openSession: () => openClickerSession(launch),
         onStatus: (next) => {
@@ -60,8 +65,21 @@ export function startClicker(): ClickerSocket | undefined {
 
 export function ClickerApp({ socket }: ClickerAppProps) {
     const ping = async () => {
+        if (!socket) {
+            return;
+        }
+
+        const startedAt = performance.now();
+
         try {
-            pong.value = await socket?.ping();
+            const { time } = await socket.request("time", {});
+
+            pong.value = {
+                roundTripMilliseconds: Math.round(
+                    performance.now() - startedAt,
+                ),
+                serverTime: time,
+            };
             pingError.value = false;
         } catch {
             pingError.value = true;

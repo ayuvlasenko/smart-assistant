@@ -2,16 +2,11 @@ import {
     FastifyPluginAsyncTypebox,
     Type,
 } from "@fastify/type-provider-typebox";
+import {
+    webappSessionBodySchema,
+    webappSessionSchema,
+} from "webapp-protocol/webapp-session-protocol";
 import { WebappSessions } from "../../../plugins/app/webapp/webapp-sessions.js";
-
-const sessionBodySchema = Type.Object({
-    bot: Type.String({ pattern: "^\\d{1,20}$" }),
-    initData: Type.String({ minLength: 1, maxLength: 4096 }),
-});
-
-const sessionSchema = Type.Object({
-    token: Type.String(),
-});
 
 const unauthorizedErrorSchema = Type.Object({
     message: Type.Literal("Unauthorized"),
@@ -29,9 +24,9 @@ const plugin: FastifyPluginAsyncTypebox = async (fastify) => {
             schema: {
                 tags: ["webapp"],
                 summary: "Exchange the init data of a Mini App for a session",
-                body: sessionBodySchema,
+                body: webappSessionBodySchema,
                 response: {
-                    200: sessionSchema,
+                    200: webappSessionSchema,
                     401: unauthorizedErrorSchema,
                 },
             },

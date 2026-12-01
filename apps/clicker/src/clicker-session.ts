@@ -1,9 +1,8 @@
-import * as v from "valibot";
-
-export interface ClickerLaunch {
-    bot: string;
-    initData: string;
-}
+import { Check } from "@sinclair/typebox/value";
+import {
+    type WebappSessionBody,
+    webappSessionSchema,
+} from "webapp-protocol/webapp-session-protocol";
 
 export class SessionRefusedError extends Error {
     constructor() {
@@ -14,19 +13,18 @@ export class SessionRefusedError extends Error {
 export const clickerSessionTimeoutMilliseconds = 8_000;
 
 const refusedStatusCodes = [400, 401];
-const sessionSchema = v.object({ token: v.string() });
 
 export function readClickerLaunch(
     search: string,
     initData: string | undefined,
-): ClickerLaunch | undefined {
+): WebappSessionBody | undefined {
     const bot = new URLSearchParams(search).get("bot");
 
     return bot && initData ? { bot, initData } : undefined;
 }
 
 export async function openClickerSession(
-    launch: ClickerLaunch,
+    launch: WebappSessionBody,
     request: typeof fetch = fetch,
 ): Promise<string> {
     const deadline = new AbortController();
@@ -52,7 +50,13 @@ export async function openClickerSession(
             );
         }
 
-        return v.parse(sessionSchema, await response.json()).token;
+        const session: unknown = await response.json();
+
+        if (!Check(webappSessionSchema, session)) {
+            throw new Error("The session answer is not valid");
+        }
+
+        return session.token;
     } finally {
         clearTimeout(timer);
     }
