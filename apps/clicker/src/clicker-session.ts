@@ -1,3 +1,5 @@
+import * as v from "valibot";
+
 export interface ClickerLaunch {
     bot: string;
     initData: string;
@@ -12,6 +14,7 @@ export class SessionRefusedError extends Error {
 export const clickerSessionTimeoutMilliseconds = 8_000;
 
 const refusedStatusCodes = [400, 401];
+const sessionSchema = v.object({ token: v.string() });
 
 export function readClickerLaunch(
     search: string,
@@ -49,9 +52,7 @@ export async function openClickerSession(
             );
         }
 
-        const { token } = (await response.json()) as { token: string };
-
-        return token;
+        return v.parse(sessionSchema, await response.json()).token;
     } finally {
         clearTimeout(timer);
     }

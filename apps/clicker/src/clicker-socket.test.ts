@@ -73,6 +73,20 @@ void describe("ClickerSocket", () => {
         });
     });
 
+    void it("ignores a message that it does not know", async (t) => {
+        const { socket, statuses, connect } = build(t);
+        const fake = await connect();
+        const pong = socket.ping();
+
+        fake.onmessage?.({ data: "not json" });
+        fake.answer({ type: "reward", coins: 5 });
+        fake.answer({ type: "pong", id: 1, time: "now" });
+        fake.answer({ type: "pong", id: 1, time: 7 });
+
+        assert.equal((await pong).serverTime, 7);
+        assert.deepEqual(statuses, ["connecting", "ready"]);
+    });
+
     void it("connects again with the same session after the socket drops, later each time", async (t) => {
         const { sockets, sessions, statuses, connect } = build(t);
         const fake = await connect();

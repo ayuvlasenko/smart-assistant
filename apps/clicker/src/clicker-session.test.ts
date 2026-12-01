@@ -62,6 +62,15 @@ void describe("openClickerSession", () => {
         );
     });
 
+    void it("refuses an answer without a token", async () => {
+        for (const answer of [{}, { token: 42 }, null]) {
+            await assert.rejects(
+                openClickerSession(launch, async () => Response.json(answer)),
+                (err: Error) => !(err instanceof SessionRefusedError),
+            );
+        }
+    });
+
     void it("gives up a request that gets no answer in time", async (t) => {
         t.mock.timers.enable({ apis: ["setTimeout"] });
 

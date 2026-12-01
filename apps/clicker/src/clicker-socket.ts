@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { SessionRefusedError } from "./clicker-session.ts";
 
 export type ClickerSocketStatus =
@@ -23,8 +24,7 @@ interface PendingPing {
     reject: (err: Error) => void;
 }
 
-type ServerMessage =
-    { type: "ready" } | { type: "pong"; id?: number; time: number };
+type ServerMessage = v.InferOutput<typeof serverMessageSchema>;
 
 export const clickerSocketTimings = {
     connectMilliseconds: 8_000,
@@ -35,6 +35,19 @@ export const clickerSocketTimings = {
     maxRetryMilliseconds: 10_000,
 } as const;
 
+const serverMessageSchema = v.variant("type", [
+    v.object({ type: v.literal("ready") }),
+    v.object({
+        type: v.literal("pong"),
+        id: v.optional(v.number()),
+        time: v.number(),
+    }),
+]);
+const serverMessageTextSchema = v.pipe(
+    v.string(),
+    v.parseJson(),
+    serverMessageSchema,
+);
 const unauthorizedCloseCode = 4401;
 const forbiddenCloseCode = 4403;
 const openState = 1;
@@ -153,8 +166,12 @@ export class ClickerSocket {
         socket.onopen = () => {
             socket.send(JSON.stringify({ type: "auth", token }));
         };
-        socket.onmessage = (event: MessageEvent<string>) => {
-            this.receive(JSON.parse(event.data) as ServerMessage);
+        socket.onmessage = (event: MessageEvent<unknown>) => {
+            const message = v.safeParse(serverMessageTextSchema, event.data);
+
+            if (message.success) {
+                this.receive(message.output);
+            }
         };
         socket.onclose = (event) => {
             this.handleClose(event.code);
