@@ -14,6 +14,7 @@ import { UsersService } from "../../../plugins/app/users/users-service.js";
 import { WebappSessions } from "../../../plugins/app/webapp/webapp-sessions.js";
 import {
     webappSocketCloseCodes,
+    webappSocketMessageBudget,
     WebappSocketTimeouts,
 } from "../../../plugins/app/webapp/webapp-socket-connection.js";
 import { valkeyKeyPrefixOf } from "../../../plugins/external/kv-valkey.js";
@@ -94,7 +95,9 @@ void describe("GET /api/clicker/socket", () => {
     });
 
     void it("closes with 4403 on the ping after the bot turns the clicker off", async (t) => {
-        const { app, connect, openSession } = await buildClickerApp(t);
+        const { app, connect, openSession } = await buildClickerApp(t, {
+            timeouts: { accessCheckMilliseconds: 0 },
+        });
         const token = await openSession(987655404, [clickerPlayGrant]);
         const socket = await connect();
 
@@ -113,7 +116,9 @@ void describe("GET /api/clicker/socket", () => {
     });
 
     void it("closes with 4401 on the ping after the session is gone", async (t) => {
-        const { app, connect, openSession } = await buildClickerApp(t);
+        const { app, connect, openSession } = await buildClickerApp(t, {
+            timeouts: { accessCheckMilliseconds: 0 },
+        });
         const token = await openSession(987655405, [clickerPlayGrant]);
         const socket = await connect();
 
@@ -128,6 +133,46 @@ void describe("GET /api/clicker/socket", () => {
             await closeCodeOf(socket),
             webappSocketCloseCodes.unauthorized,
         );
+    });
+
+    void it("answers a ping without a new access check for 10 s after the last one", async (t) => {
+        const { app, connect, openSession } = await buildClickerApp(t);
+        const token = await openSession(987655409, [clickerPlayGrant]);
+        const socket = await connect();
+
+        await exchange(socket, { type: "auth", token });
+        await setTestBotModules(
+            app,
+            app.getDecorator<BotsRegistry>("botsRegistry").rootId,
+            [],
+        );
+
+        assert.equal(
+            (await exchange(socket, { type: "ping", id: 1 })).type,
+            "pong",
+        );
+    });
+
+    void it("closes with 4429 when a socket sends more messages than its budget", async (t) => {
+        const { connect, openSession } = await buildClickerApp(t);
+        const token = await openSession(987655410, [clickerPlayGrant]);
+        const socket = await connect();
+        let pongs = 0;
+
+        await exchange(socket, { type: "auth", token });
+        socket.addEventListener("message", () => {
+            pongs += 1;
+        });
+
+        for (let id = 0; id < webappSocketMessageBudget.burst * 3; id += 1) {
+            send(socket, { type: "ping", id });
+        }
+
+        assert.equal(
+            await closeCodeOf(socket),
+            webappSocketCloseCodes.tooManyMessages,
+        );
+        assert.ok(pongs <= webappSocketMessageBudget.burst);
     });
 
     void it("closes with 4401 when a ping comes before the token", async (t) => {

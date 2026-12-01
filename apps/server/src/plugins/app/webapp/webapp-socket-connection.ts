@@ -14,6 +14,7 @@ export interface WebappSocketRoute {
 export interface WebappSocketTimeouts {
     authMilliseconds: number;
     idleMilliseconds: number;
+    accessCheckMilliseconds: number;
 }
 
 export const webappSocketCloseCodes = {
@@ -21,6 +22,12 @@ export const webappSocketCloseCodes = {
     unauthorized: 4401,
     forbidden: 4403,
     idle: 4408,
+    tooManyMessages: 4429,
+} as const;
+
+export const webappSocketMessageBudget = {
+    burst: 40,
+    perSecond: 20,
 } as const;
 
 const clientMessageSchema = Type.Union([
@@ -49,6 +56,9 @@ export class WebappSocketConnection {
     private user: UserEntity | undefined;
     private messages = Promise.resolve();
     private timer: NodeJS.Timeout;
+    private checkedAt = 0;
+    private budget: number = webappSocketMessageBudget.burst;
+    private budgetFilledAt = Date.now();
 
     constructor(
         socket: WebSocket,
@@ -69,6 +79,15 @@ export class WebappSocketConnection {
 
     listen(): void {
         this.socket.on("message", (data, isBinary) => {
+            if (this.socket.readyState !== this.socket.OPEN) {
+                return;
+            }
+
+            if (!this.takeFromBudget()) {
+                this.socket.close(webappSocketCloseCodes.tooManyMessages);
+                return;
+            }
+
             this.messages = this.messages
                 .then(() => this.receive(data, isBinary))
                 .catch((err: unknown) => {
@@ -138,7 +157,36 @@ export class WebappSocketConnection {
         }
     }
 
+    private takeFromBudget(): boolean {
+        const now = Date.now();
+        const earned =
+            ((now - this.budgetFilledAt) / 1000) *
+            webappSocketMessageBudget.perSecond;
+
+        this.budget = Math.min(
+            webappSocketMessageBudget.burst,
+            this.budget + earned,
+        );
+        this.budgetFilledAt = now;
+
+        if (this.budget < 1) {
+            return false;
+        }
+
+        this.budget -= 1;
+
+        return true;
+    }
+
     private async authorize(token: string): Promise<boolean> {
+        if (
+            this.user &&
+            Date.now() - this.checkedAt < this.timeouts.accessCheckMilliseconds
+        ) {
+            this.restartIdleTimer();
+            return true;
+        }
+
         this.user = await this.sessions.find(token);
 
         if (!this.user) {
@@ -151,13 +199,18 @@ export class WebappSocketConnection {
             return false;
         }
 
+        this.checkedAt = Date.now();
+        this.restartIdleTimer();
+
+        return true;
+    }
+
+    private restartIdleTimer(): void {
         clearTimeout(this.timer);
         this.timer = this.closeAfter(
             this.timeouts.idleMilliseconds,
             webappSocketCloseCodes.idle,
         );
-
-        return true;
     }
 
     private closeAfter(milliseconds: number, code: number): NodeJS.Timeout {

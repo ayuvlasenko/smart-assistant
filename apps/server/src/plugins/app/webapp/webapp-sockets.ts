@@ -24,6 +24,7 @@ export class WebappSockets {
         this.timeouts = {
             authMilliseconds: timeouts.authMilliseconds ?? 5_000,
             idleMilliseconds: timeouts.idleMilliseconds ?? 60_000,
+            accessCheckMilliseconds: timeouts.accessCheckMilliseconds ?? 10_000,
         };
     }
 

@@ -65,9 +65,9 @@ telegram:<telegramId>:webapp:session:<digest>     { "userId": "66f1c2…", "expi
 
 ## Sockets
 
-**Problem.** A socket has to name its user before it does anything, and a browser can send the token only in the URL, where the proxy logs it, or in a message. A phone that sleeps leaves its socket open on the server. A user who loses access keeps a socket that was opened before.
+**Problem.** A socket has to name its user before it does anything, and a browser can send the token only in the URL, where the proxy logs it, or in a message. A phone that sleeps leaves its socket open on the server. A user who loses access keeps a socket that was opened before. The rate limit of the HTTP routes counts the request that opens a socket and nothing after it, so one open socket can send without a limit: 20 000 pings sent at once to a test server waited in the memory of the pod, 49 MB of them, while it answered 231 per second with four MongoDB reads each.
 
-**Idea.** The first message of a socket is its token. The client sends a ping on a timer, and the server checks the session and the guard again on every ping, and closes a socket that stays silent.
+**Idea.** The first message of a socket is its token. The client sends a ping on a timer, and the server checks the session and the guard again when a message comes 10 s or more after the last check, and closes a socket that stays silent. Every socket has a budget of messages, counted when a message arrives, before it waits for anything.
 
 **Data.** JSON text messages, at most 16 KiB, `maxPayload` in `plugins/external/websocket.ts`:
 
@@ -76,7 +76,7 @@ client   { "type": "auth", "token": "…" }         server   { "type": "ready" }
 client   { "type": "ping", "id": 7 }              server   { "type": "pong", "id": 7, "time": 1796150000000 }
 ```
 
-`time` is the clock of the server in milliseconds. The close codes are `webappSocketCloseCodes`:
+`time` is the clock of the server in milliseconds. The budget is `webappSocketMessageBudget`: 40 messages at once, and 20 more every second. The close codes are `webappSocketCloseCodes`:
 
 | Code   | Meaning                                                       | What the client does                    |
 | ------ | ------------------------------------------------------------- | --------------------------------------- |
@@ -84,16 +84,17 @@ client   { "type": "ping", "id": 7 }              server   { "type": "pong", "id
 | `4401` | No session for the token, or no `auth` within 5 s             | Opens a new session, then connects      |
 | `4403` | The guard refuses the user                                    | Stops and shows that there is no access |
 | `4408` | No message for 60 s                                           | Connects again                          |
+| `4429` | More messages than the budget                                 | Connects again                          |
 | other  | The pod stops, the network fails, or a handler threw (`1011`) | Connects again                          |
 
 **Walk-through.**
 
 1. The route calls `webappSockets.accept(socket, { guard, log })`. `WebappSocketConnection` starts the 5 s timer of the token.
 2. The client sends `auth`. The connection calls `WebappSessions.find` and the guard. It answers `ready` and starts the 60 s idle timer, or closes with `4401` or `4403`.
-3. The client sends `ping`. The connection finds the session and asks the guard again, answers `pong` and starts the idle timer again. So a ban, a lost grant or a module that the bot turned off closes the socket on the next ping.
+3. The client sends `ping`. The connection answers `pong` and starts the idle timer again. When the last check is 10 s old or older, `accessCheckMilliseconds`, it first finds the session and asks the guard again.
 4. On close, the connection logs `Webapp socket closed` with the code, the user and the duration.
 
-**Edge cases.** The messages of one socket run one after another, so a ping that comes while `auth` still reads MongoDB waits for it. A ping reads the session in Valkey and the bot and the user in MongoDB, and the guard reads the modules and the default grants of the bot: at least four MongoDB reads per socket and ping. A socket lives on one pod, and nothing sends a message to the socket of a user from another pod yet. When a pod stops, `@fastify/websocket` closes its sockets in `preClose`, and the clients connect to another pod. `onResponse` does not run for a socket, so it has no `request completed` line and no sample in `http_request_duration_seconds`.
+**Edge cases.** A ban, a lost grant or a module that the bot turned off closes the socket on the first message that comes 10 s after the last check: with the 25 s ping of the page, within 25 s. A message over the budget closes the socket at once and is not queued, and the messages that arrive after the close are dropped. The messages of one socket run one after another, so a ping that comes while `auth` still reads MongoDB waits for it. A check reads the session in Valkey and the bot and the user in MongoDB, and the guard reads the modules and the default grants of the bot: at least four MongoDB reads, at most once in 10 s per socket. A socket lives on one pod, and nothing sends a message to the socket of a user from another pod yet. When a pod stops, `@fastify/websocket` closes its sockets in `preClose`, and the clients connect to another pod. `onResponse` does not run for a socket, so it has no `request completed` line and no sample in `http_request_duration_seconds`.
 
 ## The URL of a web app
 
@@ -101,10 +102,10 @@ client   { "type": "ping", "id": 7 }              server   { "type": "pong", "id
 
 ## Files
 
-| File                          | Owns                                                          | Section                                       |
-| ----------------------------- | ------------------------------------------------------------- | --------------------------------------------- |
-| `webapp-init-data.ts`         | The check of init data and its hash                           | [Sessions](#sessions)                         |
-| `webapp-sessions.ts`          | Opening a session and finding its user                        | [Sessions](#sessions)                         |
-| `webapp-sockets.ts`           | Accepting a socket of a route                                 | [Sockets](#sockets)                           |
-| `webapp-socket-connection.ts` | One socket: the token, the pings, the timers, the close codes | [Sockets](#sockets)                           |
-| `webapp-url.ts`               | The URL of a web app in this environment                      | [The URL of a web app](#the-url-of-a-web-app) |
+| File                          | Owns                                                                      | Section                                       |
+| ----------------------------- | ------------------------------------------------------------------------- | --------------------------------------------- |
+| `webapp-init-data.ts`         | The check of init data and its hash                                       | [Sessions](#sessions)                         |
+| `webapp-sessions.ts`          | Opening a session and finding its user                                    | [Sessions](#sessions)                         |
+| `webapp-sockets.ts`           | Accepting a socket of a route                                             | [Sockets](#sockets)                           |
+| `webapp-socket-connection.ts` | One socket: the token, the pings, the timers, the budget, the close codes | [Sockets](#sockets)                           |
+| `webapp-url.ts`               | The URL of a web app in this environment                                  | [The URL of a web app](#the-url-of-a-web-app) |
