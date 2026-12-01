@@ -13,7 +13,7 @@ The code of `migrate-mongo` 14.0.7 sets these:
 
 - `up` runs the files that the changelog collection does not list, in the order of their names, and writes a file into the changelog after its `up` ends.
 - The changelog knows a file by its name. With `useFileHash: false` a change of a file that already ran runs nothing.
-- `up` refuses to start while the lock collection holds a document, with `Could not migrate up, a lock is in place.` It adds a document when it starts and removes it when it ends, also after a migration that threw.
+- `up` refuses to start while the lock collection holds a document, with `Could not migrate up, a lock is in place.` It adds a document when it starts and removes it when it ends, also after a migration that threw. The look and the insert are two calls, and nothing makes the document unique.
 - A TTL index on the lock collection removes a lock `lockTtl` seconds after it was made.
 - It reads only the files of the directory that end with `migrationFileExtension`, `.js` here.
 
@@ -56,7 +56,7 @@ export async function down(db) {
 
 **Problem.** New code reads data in a new shape or needs a new index. A pod that starts before the migration ends reads the old data. All previews share one dev database, so a migration of one branch changes the data of every other preview.
 
-**Idea.** CI runs the migrations as a Job of their own, from the image of the commit, and starts the new pods only after the Job ends. A lock in the database lets one run work at a time.
+**Idea.** CI runs the migrations as a Job of their own, from the image of the commit, and starts the new pods only after the Job ends. A lock in the database refuses a run that starts while another one works.
 
 **Data.**
 
@@ -78,6 +78,7 @@ migrations_lock    { "createdAt": … }
 **Edge cases.**
 
 - The old pods work with the migrated data from step 4 until the new pods replace them. The other previews work with it until their branches get the migration, and a migration of a branch that never merges stays in the dev database.
+- Two runs that start in the same moment both find no lock and both run the new files: the lock does not stop them. The Jobs of two previews on the dev database can meet that way, and each new file then runs twice at the same time.
 - A migration that throws removes the lock. The Job tries again, up to `backoffLimit` times, and then the `migrate` job fails and nothing is deployed.
 - `lockTtl` in `migrate-mongo-config.js` equals `migration.activeDeadlineSeconds` in `deploy/migration/values.yaml`, 300 s. A Job that Kubernetes stops leaves its lock, and the TTL index removes it. With a shorter `lockTtl` the lock of a migration that still runs goes away, and the run of another preview starts beside it. With a longer one a stopped Job blocks every run for longer.
 - CI skips a draft pull request, so nothing migrates for it. The `migrate` job also does nothing for a pull request that is closed by the time it runs.
