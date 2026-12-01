@@ -190,7 +190,6 @@ export class BotsService {
             throw new Error(`Module "${module}" is not registered`);
         }
 
-        const previous = await this.botsRepository.findOneById(botId);
         const bot = await this.botsRepository.toggleModule(
             botId,
             module,
@@ -202,7 +201,10 @@ export class BotsService {
         }
         await this.botsConnector.refreshCommands(botId);
 
-        if (previous?.menuButtonModule !== bot.menuButtonModule) {
+        if (
+            !bot.modules.includes(module) &&
+            this.botsConnector.listMenuButtonModules().includes(module)
+        ) {
             await this.botsConnector.applyMenuButton(botId);
         }
 
