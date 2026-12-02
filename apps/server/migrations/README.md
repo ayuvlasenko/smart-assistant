@@ -78,6 +78,7 @@ migrations_lock    { "createdAt": … }
 **Edge cases.**
 
 - The old pods work with the migrated data from step 4 until the new pods replace them. The other previews work with it until their branches get the migration, and a migration of a branch that never merges stays in the dev database.
+- `up` makes its list of new files before it looks for the lock. So a run that makes the list while another run works, and looks for the lock after that run has removed it, runs the same files again.
 - Two runs that start in the same moment both find no lock and both run the new files: the lock does not stop them. The Jobs of two previews on the dev database can meet that way, and each new file then runs twice at the same time.
 - A migration that throws removes the lock. The Job tries again, up to `backoffLimit` times, and then the `migrate` job fails and nothing is deployed.
 - `lockTtl` in `migrate-mongo-config.js` equals `migration.activeDeadlineSeconds` in `deploy/migration/values.yaml`, 300 s. A Job that Kubernetes stops leaves its lock, and the TTL index removes it. With a shorter `lockTtl` the lock of a migration that still runs goes away, and the run of another preview starts beside it. With a longer one a stopped Job blocks every run for longer.
