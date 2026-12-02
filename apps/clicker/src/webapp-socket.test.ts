@@ -426,6 +426,25 @@ void describe("WebappSocket", () => {
         assert.equal(sockets.length, 1);
     });
 
+    void it("takes a protocol whose request has the name of an object method", () => {
+        assert.doesNotThrow(
+            () =>
+                new WebappSocket({
+                    url: "wss://foo.bar/socket",
+                    protocol: {
+                        name: "methods",
+                        requests: {
+                            toString: { data: TObject({}) },
+                            constructor: { data: TObject({}) },
+                        },
+                        events: {},
+                    },
+                    openSession: async () => "token",
+                    onStatus: () => undefined,
+                }),
+        );
+    });
+
     void it("refuses a protocol that uses a type of the transport", () => {
         assert.throws(
             () =>

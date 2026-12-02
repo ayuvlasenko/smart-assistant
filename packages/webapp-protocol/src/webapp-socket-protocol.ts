@@ -87,8 +87,8 @@ export function listReservedWebappSocketTypes(
     protocol: WebappSocketProtocol,
 ): string[] {
     return [
-        ...Object.keys(protocol.requests).filter(
-            (type) => type in webappSocketTransport.requests,
+        ...Object.keys(protocol.requests).filter((type) =>
+            Object.hasOwn(webappSocketTransport.requests, type),
         ),
         ...Object.keys(protocol.events).filter(
             (type) => type === webappSocketReplyType,
