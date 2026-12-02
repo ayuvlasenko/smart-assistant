@@ -199,13 +199,16 @@ export class BotsService {
         if (!bot) {
             return null;
         }
-        await this.botsConnector.refreshCommands(botId);
 
-        if (
-            !bot.modules.includes(module) &&
-            this.botsConnector.listMenuButtonModules().includes(module)
-        ) {
-            await this.botsConnector.applyMenuButton(botId);
+        try {
+            await this.botsConnector.refreshCommands(botId);
+        } finally {
+            if (
+                !bot.modules.includes(module) &&
+                this.botsConnector.listMenuButtonModules().includes(module)
+            ) {
+                await this.botsConnector.applyMenuButton(botId);
+            }
         }
 
         this.log.info(
