@@ -21,7 +21,7 @@ RUN pnpm install --frozen-lockfile --filter clicker...
 COPY --chown=node:node packages/webapp-protocol ./packages/webapp-protocol
 COPY --chown=node:node apps/clicker ./apps/clicker
 
-RUN pnpm --filter clicker build
+RUN pnpm --filter "clicker..." build
 
 FROM ghcr.io/static-web-server/static-web-server:2-alpine AS app
 

@@ -25,8 +25,7 @@ COPY --chown=node:node apps/server ./apps/server
 
 FROM base AS build
 
-RUN pnpm --filter webapp-protocol build \
-    && pnpm --filter server build \
+RUN pnpm --filter "server..." build \
     && pnpm --filter server deploy --prod /base/deploy
 
 FROM node:26-alpine AS app

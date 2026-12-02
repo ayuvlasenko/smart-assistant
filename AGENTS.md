@@ -5,13 +5,14 @@
 Run all commands from the project root:
 
 ```bash
-pnpm --filter server dev        # Compile the server and webapp-protocol in watch mode and restart dist/server.js on every change
+pnpm dev:server                 # Compile the server and webapp-protocol in watch mode and restart dist/server.js on every change
 pnpm --filter server build      # Compile TypeScript only
 pnpm --filter server typecheck  # Run full TypeScript checks, including tests and fixtures
-pnpm --filter clicker dev       # Serve the clicker page with Vite; /api goes to the local server
+pnpm dev:clicker                # Serve the clicker page with Vite; /api goes to the local server
 pnpm typecheck                  # Run the TypeScript checks of every workspace
 pnpm test                       # Run all tests: root scripts and every workspace
-pnpm --filter server test       # Run server tests
+pnpm test:server                # Run server tests
+pnpm test:clicker               # Run the tests of the clicker page
 pnpm lint                       # Run the lint checks of CI: Markdown, Prettier and ESLint
 pnpm --filter server lint       # Run ESLint for backend
 pnpm format                     # Format Markdown, root scripts and all workspaces
@@ -148,7 +149,7 @@ Read `plugins/app/webapp/README.md` before you add a route or a socket for a Min
 - The liveness probe reads `/live`, which calls nothing outside the process and skips `@fastify/under-pressure` through `pressureExemptConfig`. `/status` checks MongoDB and Valkey and serves the startup and readiness probes. Never point liveness at a check of an external system: an outage then restarts every pod at once and fixes nothing.
 - Every resource prefixes its Valkey keys with `smart-assistant:<RESOURCE_NAME>:` through the `keyPrefix` option in `kv-valkey.ts`, so preview resources share `valkey-dev` safely. Code passes keys without the prefix; only `SCAN` patterns and the keys it returns carry the full key.
 - `server.dockerfile` and `clicker.dockerfile` each copy the `package.json` of every workspace: pnpm refuses `--frozen-lockfile` when a project of the lockfile is missing. A new workspace needs a `COPY` line in both.
-- Code reads `packages/webapp-protocol` from its `dist`, and the types come from its source. The scripts build it: `dev`, `start` and `pretest` of the server, `predev`, `prebuild` and `pretest` of the clicker, and `server.dockerfile` before `pnpm deploy`. Keep these builds, and keep `--workspace-concurrency=1` in `pnpm test`: two builds at once delete `dist` under each other.
+- Code reads `packages/webapp-protocol` from its `dist`, and the types come from its source. `tasks` in `pnpm-workspace.yaml` builds the package before `test`, `dev` and `start` of an app, but only in a command that selects the package: run an app through the root scripts, such as `pnpm test:server`, or with `--filter "server..."`. `pnpm --filter server test` without the dots builds nothing and reads the `dist` that is there.
 - `apps/clicker/sws.toml` sets the `Content-Security-Policy` of the clicker page. A new origin for a script, an image, a font or a socket needs an entry there: the tests do not load the page, and the browser reports a blocked request only in its console.
 - `ENVIRONMENT` (`production` | `preview`) is required. The chart sets `production` for `resourceName: main` and `preview` for every other resource; use `preview` in the root `.env` for local development.
 - The `s3` client of `plugins/external/s3.ts` and the five `S3_*` variables of `src/env.ts` have no reader yet: they are kept for a planned feature. Do not remove them as dead code.

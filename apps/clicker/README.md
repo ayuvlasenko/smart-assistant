@@ -19,12 +19,12 @@ This directory is the page of the clicker Mini App: a Preact page that signs the
 ## Running it
 
 ```bash
-pnpm --filter clicker dev        # Vite on http://localhost:5173/clicker/, /api and its sockets go to localhost:3020; builds webapp-protocol once
-pnpm --filter clicker build      # The static files of the page in apps/clicker/dist
-pnpm --filter clicker test       # The tests of the session and of the socket
+pnpm dev:clicker                     # Vite on http://localhost:5173/clicker/, /api and its sockets go to localhost:3020
+pnpm --filter "clicker..." build     # The static files of the page in apps/clicker/dist
+pnpm test:clicker                    # The tests of the session and of the socket
 ```
 
-In a browser the page only says to open it from the bot, because it has no init data. To open it in Telegram from a local server, put an HTTPS tunnel in front of Vite and set `WEBAPP_URL` in the root `.env` to the origin of the tunnel. `/play` of the server then sends a button with that origin. Vite answers `403` to a request whose `Host` it does not know, so `vite.config.ts` reads the same variable and puts its host into `server.allowedHosts`: start Vite with the variable in its environment, as `mise` gives it.
+Each of the three builds `packages/webapp-protocol` first, see [its README](../../packages/webapp-protocol/README.md#how-each-side-loads-the-package). In a browser the page only says to open it from the bot, because it has no init data. To open it in Telegram from a local server, put an HTTPS tunnel in front of Vite and set `WEBAPP_URL` in the root `.env` to the origin of the tunnel. `/play` of the server then sends a button with that origin. Vite answers `403` to a request whose `Host` it does not know, so `vite.config.ts` reads the same variable and puts its host into `server.allowedHosts`: start Vite with the variable in its environment, as `mise` gives it.
 
 ## Launch
 

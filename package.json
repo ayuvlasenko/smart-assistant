@@ -23,7 +23,11 @@
     "lint:md": "prettier --check \"**/*.md\"",
     "format:md": "prettier --write \"**/*.md\"",
     "typecheck": "pnpm -r typecheck",
-    "test": "node --test \"scripts/**/*.test.js\" && pnpm -r --workspace-concurrency=1 test"
+    "test": "node --test \"scripts/**/*.test.js\" && pnpm -r test",
+    "test:server": "pnpm --filter \"server...\" test",
+    "test:clicker": "pnpm --filter \"clicker...\" test",
+    "dev:server": "pnpm --filter \"server...\" dev",
+    "dev:clicker": "pnpm --filter \"clicker...\" dev"
   },
   "devDependencies": {
     "@stylistic/eslint-plugin": "5.10.0",

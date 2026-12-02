@@ -57,15 +57,17 @@ Import every TypeBox builder by its name, such as `Object as TObject`, and never
 
 1. `pnpm install` links the package into `node_modules` of `apps/server` and of `apps/clicker`.
 2. `tsc` and ESLint take `types`, so a type check and a lint need no build.
-3. Node, `tsx` and Vite take `default`. `pnpm --filter server dev` builds the package and keeps `tsc --watch` on it next to its own watcher. `predev`, `prebuild` and `pretest` of the page, and `start` and `pretest` of the server, build it once.
-4. `server.dockerfile` runs `pnpm --filter webapp-protocol build` before `pnpm --filter server deploy`. The deploy copies `dist`, which `files` of `package.json` names.
+3. Node, `tsx` and Vite take `default`, so `dist` has to be there before code runs. `tasks` of `pnpm-workspace.yaml` says that `test`, `dev` and `start` of a project come after `build` of its workspace dependencies, and pnpm orders `build` that way by itself. So `pnpm test` builds the package once and then runs the tests of the server and of the page side by side.
+4. A command for one app has to select the package too, with three dots: `pnpm --filter "server..." test`. The root scripts `test:server`, `test:clicker`, `dev:server` and `dev:clicker` do that.
+5. `dev` of the server keeps `tsc --watch` on the package, its script `watch`, next to its own watcher.
+6. Both Dockerfiles build with `pnpm --filter "<app>..." build`. `pnpm deploy` then copies `dist`, which `files` of `package.json` names.
 
 **Edge cases.**
 
-- `dist` is as new as its last build. A command that runs code without a script of `package.json`, such as one test file through `node --test`, reads the `dist` that is there: after a change of a schema, run `pnpm --filter webapp-protocol build` first, or the test checks the old schema while the types show the new one.
+- `dist` is as new as its last build. A command that does not select the package builds nothing: `pnpm --filter server test` without the dots, or one test file through `node --test`. It reads the `dist` that is there, so after a change of a schema the test checks the old schema while the types show the new one. Run `pnpm --filter webapp-protocol build` first, or use a root script.
 - Without `dist` a run of Node fails with `ERR_MODULE_NOT_FOUND`: `dist` is not in git.
-- `pnpm test` runs the workspaces one after another, `--workspace-concurrency=1`. Every build starts with `rimraf dist`, so the `pretest` of one workspace would remove the files that the tests of another read.
-- `pnpm --filter clicker dev` builds the package once and starts no watcher. Run `pnpm --filter webapp-protocol dev` beside it, or the dev command of the server, to see a change of a schema on the page.
+- A task of the graph runs once in a command, so the tests of two apps never build the package at the same time.
+- `pnpm dev:clicker` builds the package once and starts no watcher. Run `pnpm --filter webapp-protocol watch` beside it, or `pnpm dev:server`, to see a change of a schema on the page.
 - A new file needs its own entry in `exports`, with both targets.
 
 ## Files
@@ -76,3 +78,4 @@ Import every TypeBox builder by its name, such as `Object as TObject`, and never
 | `src/webapp-session-protocol.ts` | The body and the answer of `POST /api/webapp/session`                       | [Adding a message](#adding-a-message)                               |
 | `src/clicker-protocol.ts`        | The requests and events of the clicker page                                 | [Adding a message](#adding-a-message)                               |
 | `package.json`                   | The entries of the package, each with its types and its compiled file       | [How each side loads the package](#how-each-side-loads-the-package) |
+| `../../pnpm-workspace.yaml`      | `tasks`: which scripts wait for the build of the package                    | [How each side loads the package](#how-each-side-loads-the-package) |

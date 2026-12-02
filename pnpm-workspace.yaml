@@ -8,3 +8,14 @@ saveExact: true
 
 allowBuilds:
   esbuild: true
+
+tasks:
+  test:
+    dependsOn:
+      - ^build
+  dev:
+    dependsOn:
+      - ^build
+  start:
+    dependsOn:
+      - ^build

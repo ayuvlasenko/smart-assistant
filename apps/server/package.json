@@ -14,11 +14,11 @@
     "static"
   ],
   "scripts": {
-    "start": "pnpm --filter webapp-protocol build && pnpm run build && node --enable-source-maps dist/server.js",
+    "start": "pnpm run build && node --enable-source-maps dist/server.js",
     "build": "rimraf dist && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "watch": "tsc -w -p tsconfig.build.json",
-    "dev": "pnpm --filter webapp-protocol build && pnpm run build && concurrently -k -p \"[{name}]\" -n \"Protocol,TypeScript,App\" -c \"magenta.bold,yellow.bold,cyan.bold\" \"pnpm --filter webapp-protocol dev\" \"pnpm:watch\" \"pnpm:dev:start\"",
+    "dev": "pnpm run build && concurrently -k -p \"[{name}]\" -n \"Protocol,TypeScript,App\" -c \"magenta.bold,yellow.bold,cyan.bold\" \"pnpm --filter webapp-protocol watch\" \"pnpm:watch\" \"pnpm:dev:start\"",
     "dev:start": "node --enable-source-maps --watch dist/server.js | pino-pretty --translateTime \"HH:MM:ss Z\" --ignore pid,hostname",
     "lint": "eslint --max-warnings 0 \"src/**/*.{js,ts}\" \"eslint-rules/**/*.js\" \"migrations/**/*.js\" \"migrate-mongo-config*.js\"",
     "format": "eslint --fix \"src/**/*.{js,ts}\" \"eslint-rules/**/*.js\" \"migrations/**/*.js\" \"migrate-mongo-config*.js\" && prettier --write \"src/**/*.{js,ts}\" \"eslint-rules/**/*.js\" \"migrations/**/*.js\" \"migrate-mongo-config*.js\"",
@@ -26,7 +26,6 @@
     "migrate:up": "migrate-mongo up -f ./migrate-mongo-config.js",
     "migrate:down": "migrate-mongo down -f ./migrate-mongo-config.js",
     "migrate:status": "migrate-mongo status -f ./migrate-mongo-config.js",
-    "pretest": "pnpm --filter webapp-protocol build",
     "test": "node --import tsx --import ./src/test/load-test-env.ts --test --test-concurrency=${TEST_CONCURRENCY:-4} \"src/**/*.test.ts\" \"src/**/*.test.js\" \"eslint-rules/**/*.test.js\" \"migrate-mongo-config.test.js\""
   },
   "author": "ayuvlasenko",
