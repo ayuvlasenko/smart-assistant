@@ -1,10 +1,15 @@
-import Fastify, { FastifyInstance, FastifyServerOptions } from "fastify";
+import Fastify, {
+    FastifyInstance,
+    FastifyPluginAsync,
+    FastifyServerOptions,
+} from "fastify";
 import fp from "fastify-plugin";
 import { Redis } from "ioredis";
 import { TestContext } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import serviceApp, { options } from "../app.js";
 import { Env } from "../env.js";
+import { WebappSocketTimeouts } from "../plugins/app/webapp/webapp-socket-connection.js";
 import { valkeyKeyPrefixOf } from "../plugins/external/kv-valkey.js";
 import { buildTestMongo } from "./mongo.js";
 import {
@@ -20,13 +25,19 @@ interface BuildOptions {
     logger?: FastifyServerOptions["logger"];
     telegramApiService?: TelegramApiServiceMock;
     environment?: Env["ENVIRONMENT"];
+    resourceName?: string;
+    databaseName?: string;
+    webappSocketTimeouts?: Partial<WebappSocketTimeouts>;
+    plugins?: FastifyPluginAsync[];
 }
 
 export async function buildTestApp({ t, ...opts }: BuildOptions) {
-    const resourceName = createTestResourceName();
+    const resourceName = opts.resourceName ?? createTestResourceName();
     const telegramApiService =
         opts.telegramApiService ?? buildTelegramApiServiceMock({ t });
-    const { client, databaseName, mongo } = await buildTestMongo();
+    const { client, databaseName, mongo } = await buildTestMongo({
+        databaseName: opts.databaseName,
+    });
 
     t.after(async () => {
         try {
@@ -57,7 +68,12 @@ export async function buildTestApp({ t, ...opts }: BuildOptions) {
     app.register(fp(serviceApp), {
         telegramApiFactory: () => telegramApiService,
         database: databaseName,
+        webappSocketTimeouts: opts.webappSocketTimeouts,
     });
+
+    for (const plugin of opts.plugins ?? []) {
+        app.register(plugin);
+    }
 
     await withEnv(
         {
@@ -70,7 +86,7 @@ export async function buildTestApp({ t, ...opts }: BuildOptions) {
     );
     await waitUntilNotUnderPressure(app);
 
-    return { app, telegramApiService };
+    return { app, telegramApiService, databaseName };
 }
 
 async function waitUntilNotUnderPressure(app: FastifyInstance): Promise<void> {

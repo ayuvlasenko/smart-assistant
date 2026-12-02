@@ -26,13 +26,14 @@ The root bot is the bot of `TELEGRAM_BOT_TOKEN`. Its token lives only in the ser
 
 `/bots` in the root bot starts the `bots` scene with the key `bots`, a TTL of 24 h and the guard `read Bot`. Every change emits `bots.botChanged`, and `bots-handlers.ts` publishes the topic `bots` in the root bot, so the screens of every admin redraw.
 
-| Screen        | Params           | Shows                                                                                                                       | Leads to                                                            |
-| ------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `list`        |                  | Every bot with its status and modules; `➕ Add bot`                                                                         | `bot`, the token input                                              |
-| `bot`         | `botId`          | `telegramId`, status, modules and the webhook from `getWebhookInfo`; the root bot has no `🔄 Token`, `🔀 Move` and `⏸ Stop` | `modules`, `startModule`, `ownerInvite`, the token inputs, `‹ Back` |
-| `modules`     | `botId`          | A checkbox per module; a press toggles the module                                                                           | `‹ Back`                                                            |
-| `startModule` | `botId`          | The modules of the bot that have a start entry, and `Welcome message`; a press picks what `/start` opens                    | `‹ Back`                                                            |
-| `ownerInvite` | `botId`, `token` | The owner link of the bot and `📋 Copy link`                                                                                | `‹ Back`                                                            |
+| Screen        | Params           | Shows                                                                                                                       | Leads to                                                                          |
+| ------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `list`        |                  | Every bot with its status and modules; `➕ Add bot`                                                                         | `bot`, the token input                                                            |
+| `bot`         | `botId`          | `telegramId`, status, modules and the webhook from `getWebhookInfo`; the root bot has no `🔄 Token`, `🔀 Move` and `⏸ Stop` | `modules`, `startModule`, `menuButton`, `ownerInvite`, the token inputs, `‹ Back` |
+| `modules`     | `botId`          | A checkbox per module; a press toggles the module                                                                           | `‹ Back`                                                                          |
+| `startModule` | `botId`          | The modules of the bot that have a start entry, and `Welcome message`; a press picks what `/start` opens                    | `‹ Back`                                                                          |
+| `menuButton`  | `botId`          | The modules of the bot that have a menu button, and `Commands`; a press picks what the menu button opens                    | `‹ Back`                                                                          |
+| `ownerInvite` | `botId`, `token` | The owner link of the bot and `📋 Copy link`                                                                                | `‹ Back`                                                                          |
 
 The inputs `token` and `moveToken` ask for a token with `cleanup: true`, so the message with the token is deleted once the step accepts it. `tokenBotId` in the state keeps the bot that the token is for; without it, `token` adds a new bot.
 
@@ -89,8 +90,10 @@ The root bot moves without the scene. When `TELEGRAM_BOT_TOKEN` holds a token of
     "telegramId": "8123456789",
     "username": "poker_team_bot",
     "token": { "iv": "…", "tag": "…", "data": "…" },
-    "modules": ["poker"],
+    "modules": ["poker", "clicker"],
     "startModule": "poker",
+    "menuButtonModule": "clicker",
+    "isMenuButtonManaged": true,
     "createdBy": "66f1c2…",
     "version": 3,
     "createdAt": "2026-11-03T12:00:00Z",
@@ -117,17 +120,33 @@ A bot runs the core and the modules in its `modules`. A module is a feature doma
 
 `🏁 On /start` picks the start module of a bot: `/start` then opens the start entry of that module instead of the welcome text, see [The start module](../telegram/README.md#the-start-module). The screen offers the modules that are on in the bot and have a start entry, and `Welcome message`, which removes the choice. `BotsService.setStartModule` ignores any other module. A change sets the menus of the bot again, because the menu shows `/start` with the description of the entry. `toggleModule` removes `startModule` in the same update that turns the module off, and `BotsRepository.setStartModule` writes a module only while the bot has it, so a bot never points to a module it does not have, even when one admin turns the module off while another picks it.
 
+## The menu button
+
+**Problem.** The button next to the message field of a chat shows the list of commands. In a bot whose main feature is a web app, such as the clicker, the user has to find the command that sends the link to it. The Bot API can point the button at a web app, but only one button exists, so a bot with several web apps has to pick one.
+
+**Idea.** `📱 Menu button` picks a module of the bot that has a menu button, like `🏁 On /start` picks the start module. The server sets the button of that module as the default menu button of the bot, for every chat. `Commands` removes the choice and gives the list of commands back.
+
+**Data.** `menuButtonModule` and `isMenuButtonManaged` of the bot document. `BotsRepository.setMenuButtonModule` sets `isMenuButtonManaged` with every choice, and nothing removes it: it says that the server sets the menu button of this bot. A module declares its button with `telegramMenuButtons.register`, see [The menu button of a module](../telegram/README.md#the-menu-button-of-a-module).
+
+**Walk-through.**
+
+1. The admin presses `📱 Menu button` and a module. `BotsService.setMenuButtonModule` checks that the bot has the module and that the module has a menu button, and `BotsRepository.setMenuButtonModule` writes it only while the bot still has the module.
+2. `BotsConnector.applyMenuButton` calls `setChatMenuButton` without a chat, so the button changes for every user of the bot. It does nothing for a stopped bot.
+3. The service logs `Bot menu button changed` and emits `bots.botChanged`.
+
+**Edge cases.** The button opens the web app for every user, also for a banned one and for a user without the grant of the module: Telegram has one default button per bot, and the web app itself refuses such a user. `toggleModule` removes `menuButtonModule` in the same update that turns the module off, and the service then gives the list of commands back. The server calls `setChatMenuButton` only for a bot with `isMenuButtonManaged`, so a button that the owner set in @BotFather stays until an admin picks a module here. From then on the server also sets the list of commands, when the bot has no choice. A failed call logs `Failed to set the menu button of a bot`, and the stored choice stays; `🔁 Webhook` and the next start of the server set the button again. A choice that changes while the bot is stopped reaches Telegram when the bot starts. The Bot API has no method for the Main Mini App of a bot, its preview media or a direct link `t.me/<bot>/<app>`: the owner sets them in @BotFather, with the URL that `resolveWebappUrl` gives, see [The URL of a web app](../webapp/README.md#the-url-of-a-web-app).
+
 ## Files
 
-| File                                | Owns                                                                       | Section                                                                       |
-| ----------------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `bot-entity.ts`                     | The bot document, the subject `Bot`, the Telegram id of a token            | [The id of a bot](#the-id-of-a-bot)                                           |
-| `bot-token-cipher.ts`               | The encryption of a stored token                                           | [The registry](#the-registry)                                                 |
-| `bots-repository.ts`                | The `bots` collection                                                      | [The registry](#the-registry)                                                 |
-| `bots-registry.ts`                  | Reading the active bots, their tokens and their modules                    | [The registry](#the-registry)                                                 |
-| `bots-service.ts`                   | Adding, moving, stopping and starting a bot, its modules and its token     | [Adding a bot](#adding-a-bot)                                                 |
-| `bots-connector.ts`                 | The calls of a bot to Telegram: `getMe`, the webhook and the menus         | [Adding a bot](#adding-a-bot)                                                 |
-| `bots-scene.ts`, `bots-screen.ts`   | The `/bots` scene with its state and button schemas, and its screens       | [Managing bots](#managing-bots)                                               |
-| `bots-handlers.ts`                  | The `bots` module, the `/bots` command and the redraw on `bots.botChanged` | [Managing bots](#managing-bots)                                               |
-| `bots-events.ts`, `bots-locales.ts` | The events and the texts of the domain                                     |                                                                               |
-| `bots-errors.ts`                    | `BotTelegramIdTakenError`, a Telegram bot that another document has        | [Moving a bot to another Telegram bot](#moving-a-bot-to-another-telegram-bot) |
+| File                                | Owns                                                                                    | Section                                                                       |
+| ----------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `bot-entity.ts`                     | The bot document, the subject `Bot`, the Telegram id of a token                         | [The id of a bot](#the-id-of-a-bot)                                           |
+| `bot-token-cipher.ts`               | The encryption of a stored token                                                        | [The registry](#the-registry)                                                 |
+| `bots-repository.ts`                | The `bots` collection                                                                   | [The registry](#the-registry)                                                 |
+| `bots-registry.ts`                  | Reading the active bots, their tokens and their modules                                 | [The registry](#the-registry)                                                 |
+| `bots-service.ts`                   | Adding, moving, stopping and starting a bot, its modules, its menu button and its token | [Adding a bot](#adding-a-bot)                                                 |
+| `bots-connector.ts`                 | The calls of a bot to Telegram: `getMe`, the webhook, the menus and the menu button     | [Adding a bot](#adding-a-bot)                                                 |
+| `bots-scene.ts`, `bots-screen.ts`   | The `/bots` scene with its state and button schemas, and its screens                    | [Managing bots](#managing-bots)                                               |
+| `bots-handlers.ts`                  | The `bots` module, the `/bots` command and the redraw on `bots.botChanged`              | [Managing bots](#managing-bots)                                               |
+| `bots-events.ts`, `bots-locales.ts` | The events and the texts of the domain                                                  |                                                                               |
+| `bots-errors.ts`                    | `BotTelegramIdTakenError`, a Telegram bot that another document has                     | [Moving a bot to another Telegram bot](#moving-a-bot-to-another-telegram-bot) |

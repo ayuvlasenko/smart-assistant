@@ -67,6 +67,8 @@ void describe("BotsRegistry", () => {
             token: process.env.TELEGRAM_BOT_TOKEN,
             modules: ["bots"],
             startModule: undefined,
+            menuButtonModule: undefined,
+            isMenuButtonManaged: undefined,
         });
         assert.notEqual(child._id, "42");
         assert.deepEqual(await botsRegistry.find(child._id), {
@@ -75,6 +77,8 @@ void describe("BotsRegistry", () => {
             token: "42:child-token-AAAAAAAAAAAAAAAAAAAAAAAAA",
             modules: [],
             startModule: undefined,
+            menuButtonModule: undefined,
+            isMenuButtonManaged: undefined,
         });
     });
 

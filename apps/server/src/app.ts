@@ -12,6 +12,7 @@ import { STATUS_CODES } from "node:http";
 import path from "node:path";
 import { requestIdOptions } from "./logger-request.js";
 import { TelegramApiFactory } from "./plugins/app/telegram/telegram-bots.js";
+import { WebappSocketTimeouts } from "./plugins/app/webapp/webapp-socket-connection.js";
 
 const testFilePattern = /\.(?:test|spec)\.(?:js|ts)$/;
 const internalServerErrorMessage = "Internal Server Error";
@@ -19,6 +20,7 @@ const internalServerErrorMessage = "Internal Server Error";
 export interface AppOptions extends FastifyPluginOptions {
     database?: string;
     telegramApiFactory?: TelegramApiFactory;
+    webappSocketTimeouts?: Partial<WebappSocketTimeouts>;
 }
 
 export const options = {
@@ -38,7 +40,7 @@ export const options = {
 
 export default async function serviceApp(
     fastify: FastifyInstance,
-    { database, telegramApiFactory }: AppOptions,
+    { database, telegramApiFactory, webappSocketTimeouts }: AppOptions,
 ) {
     await fastify.register(fastifyAutoload, {
         dir: path.join(import.meta.dirname, "plugins/external"),
@@ -49,7 +51,7 @@ export default async function serviceApp(
     await fastify.register(fastifyAutoload, {
         dir: path.join(import.meta.dirname, "plugins/app"),
         ignorePattern: testFilePattern,
-        options: { telegramApiFactory },
+        options: { telegramApiFactory, webappSocketTimeouts },
     });
 
     fastify.setErrorHandler((err: FastifyError, request, reply) => {

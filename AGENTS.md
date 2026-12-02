@@ -5,11 +5,14 @@
 Run all commands from the project root:
 
 ```bash
-pnpm --filter server dev        # Build TypeScript and restart src/server.ts on every change
+pnpm dev:server                 # Compile the server and webapp-protocol in watch mode and restart dist/server.js on every change
 pnpm --filter server build      # Compile TypeScript only
 pnpm --filter server typecheck  # Run full TypeScript checks, including tests and fixtures
+pnpm dev:clicker                # Serve the clicker page with Vite; /api goes to the local server
+pnpm typecheck                  # Run the TypeScript checks of every workspace
 pnpm test                       # Run all tests: root scripts and every workspace
-pnpm --filter server test       # Run server tests
+pnpm test:server                # Run server tests
+pnpm test:clicker               # Run the tests of the clicker page
 pnpm lint                       # Run the lint checks of CI: Markdown, Prettier and ESLint
 pnpm --filter server lint       # Run ESLint for backend
 pnpm format                     # Format Markdown, root scripts and all workspaces
@@ -23,9 +26,11 @@ Run a single test file:
 pnpm --filter server exec node --import tsx --import ./src/test/load-test-env.ts --test src/path/to/file.test.ts
 ```
 
-Manage MongoDB migrations with `pnpm --filter server migrate:create|migrate:up|migrate:down|migrate:status`. CI runs the migrations of a branch before it starts the new pods, and a preview runs them on the shared dev database. So the old pods, and the other previews, work with the migrated data until they are replaced: write a migration that the old code survives, or say in the commit message what the old code does meanwhile. `lockTtl` in `apps/server/migrate-mongo-config.js` equals `migration.activeDeadlineSeconds` in `deploy/migration/values.yaml`, 300 s: change both together, or a slow migration loses its lock while it still runs.
+This command builds nothing. After a change in `packages/webapp-protocol`, run `pnpm --filter webapp-protocol build` first: the test reads the compiled package, and the types do not show that it is old.
 
-Before a commit, run `pnpm format`, then `pnpm --filter server typecheck`, `pnpm lint` and `pnpm test`; CI runs the same three checks. Lint does not replace typecheck: `build` excludes tests and `src/test/`.
+Manage MongoDB migrations with `pnpm --filter server migrate:create|migrate:up|migrate:down|migrate:status`, and read `apps/server/migrations/README.md` before you write one. Write a migration that the old code survives, or say in the commit message what the old code does meanwhile: the old pods and the other previews work with the migrated data until they are replaced. Change `lockTtl` in `apps/server/migrate-mongo-config.js` and `migration.activeDeadlineSeconds` in `deploy/migration/values.yaml` together.
+
+Before a commit, run `pnpm format`, then `pnpm typecheck`, `pnpm lint` and `pnpm test`; CI runs the same three checks. Lint does not replace typecheck: `build` of the server excludes tests and `src/test/`, and `build` of the clicker checks no types.
 
 Write commit messages in English as Conventional Commits: `feat:`, `fix:`, `refactor:`, `docs:`, `chore:`.
 
@@ -34,6 +39,9 @@ After the first push of a pull request, wait for the CI `deploy` job with `gh pr
 ## Documentation
 
 - Before you change a domain, read its `README.md` if it has one.
+- `apps/clicker/README.md`: the page of the clicker Mini App, its reconnect and how it is served.
+- `apps/server/migrations/README.md`: how a migration runs in CI and in the tests.
+- `packages/webapp-protocol/README.md`: the messages that a page and the server share, and how each side loads the package.
 - `docs/backlog/`: known problems that are not being fixed now, one file per item.
 
 Keep a README in line with the code you change. A README explains how a mechanism works and why; this file keeps only the rules. Follow the `write-docs` skill in `.agents/skills/` when you write or restructure documentation.
@@ -45,7 +53,7 @@ Call something a constraint only when an external system or a measurement sets i
 - The Telegram bot uses `@grammyjs/types` for types and plain `fetch` for Bot API calls. Do not add a bot framework or any other Telegram library; the update routing and scenes are implemented in the project.
 - The bot works in private chats only. Do not add group-specific behavior such as reply targets or forum topics.
 - Services are classes registered as Fastify decorators through `fastify-plugin` with explicit `dependencies`. Read them with `fastify.getDecorator<T>()`, and read the config with `fastify.getDecorator<Env>("config")`. Use module augmentation only for third-party plugin types, never for app-owned decorators.
-- A route file matches its parent directory name, such as `telegram/telegram.ts` for the prefix `/api/telegram`.
+- A route file under `routes/api/` matches its parent directory name, such as `telegram/telegram.ts` for the prefix `/api/telegram`.
 - Let one domain react to another through `eventEmitter` and the event interface of `<domain>-events.ts`. Do not keep a list of callbacks or add a `subscribe` method of your own.
 - Emit an event that its listeners handle inside a transaction with `emitSerial`, and put `tx` into its payload. `emit` runs the listeners at once and wraps their errors in an `AggregateError`, so a write conflict in a listener would no longer repeat the transaction.
 - Count everything that an owner earns, spends or collects through `LedgerService`; read `plugins/app/ledger/README.md` first.
@@ -69,10 +77,9 @@ Call something a constraint only when an external system or a measurement sets i
 
 ### Files
 
-- Name a file and a directory in kebab case, after the main export of the file, with the domain prefix, so every file name is unique: `users-repository.ts` (`UsersRepository`), `user-entity.ts`, `create-account-scene.ts` (`createAccountScene`), `choose-account-step.ts`. A test is `<file>.test.ts` next to the file.
+- Name a file and a directory in kebab case, after the main export of the file, with the domain prefix, so every file name is unique: `users-repository.ts` (`UsersRepository`), `user-entity.ts`, `poker-room-scene.ts` (`createPokerRoomScene`), `invite-form-screen.ts`. A test is `<file>.test.ts` next to the file.
 - A file holds one abstraction: its main export, the types of its own public API, and private helpers. A type, schema, constant or function that describes another abstraction's data lives in that abstraction's file.
-- Split a file by abstraction, never by kind of code, and add no `utils/` or `types/` folder. Only `<domain>-errors.ts`, `<domain>-events.ts` (one interface that maps every event name of the domain to its payload) and `<domain>-locales.ts` collect one kind of code for a domain. Keep small functions of one topic together in one file, such as the parsers of typed input. `local/file-layout` flags a file named after a kind of code, such as `*-types.ts`, and the order of the code inside a file; `telegram-router.ts` is the reference.
-- `local/file-layout` in `apps/server/eslint-rules/` checks the layout rules. `pnpm lint` fails on any warning, `--max-warnings 0`.
+- Split a file by abstraction, never by kind of code, and add no `utils/` or `types/` folder. Only `<domain>-errors.ts`, `<domain>-events.ts` (one interface that maps every event name of the domain to its payload) and `<domain>-locales.ts` collect one kind of code for a domain. Keep small functions of one topic together in one file, such as the parsers of typed input. `local/file-layout` in `apps/server/eslint-rules/` flags a file named after a kind of code, such as `*-types.ts`, and the order of the code inside a file; `telegram-router.ts` is the reference. It reports a warning, and `pnpm lint` fails on any warning, `--max-warnings 0`.
 - Throw a class from `<domain>-errors.ts` when code catches the error by type or reads its fields, such as `TelegramApiError`. Throw a plain `Error` for a bug or a wrong configuration that only stops the start or the update.
 
 ### Bot code
@@ -93,10 +100,21 @@ Read `plugins/app/telegram/README.md` before you write bot code. These rules bre
 - Never provoke a `429` on a deployed bot to measure a limit of Telegram: the limiter then pauses every bucket of the method, and the bot stops for all its users. Measure from a local script with the token of the preview bot.
 - Send every user-facing text through `ctx.t`. Never log message text, callback data or tokens: `/start <token>` arrives as message text.
 - Take the language of a user from `languageOf(user)`, never from `user.languageCode`: a user picks a language in `/settings`. After a handler changes the user of the update, such as the grants or a setting, pass the stored document to `ctx.refreshUser`.
-- Log a change of business state once, at `info`, with a fixed message and the ids of what changed as fields. In a handler, log through `ctx.log`: its lines carry `botId`, `updateId` and `userId`. Put an error under `err`. The logger hides a value only under a key that ends with a secret word, such as `token` or `password`, and a bot token inside a string, see `logger-value-walk.ts`; it does not know any other secret. It never sees the bindings of `log.child({ … })`: pino writes them as they are, so put only ids there.
+- Log a change of business state once, at `info`, with a fixed message and the ids of what changed as fields. In a handler, log through `ctx.log`: its lines carry `botId`, `updateId` and `userId`. Put an error under `err`. Put a secret only under a key that ends with a secret word, such as `token` or `password`: the logger hides nothing else but a bot token inside a string, see `logger-value-walk.ts`. Put only ids into `log.child({ … })`: pino writes its bindings as they are.
 - Name a command in snake case, such as `new_invite`.
 - Register the access section of a feature domain as a module, `access.register(section, { subjects })`, so a bot can turn it off; a section without it is on in every bot. See [Modules](apps/server/src/plugins/app/access/README.md#modules).
 - Declare the access subjects of a domain next to its entity and take a typed view with `accessService.subjects<M>()`; do not augment a shared interface with `declare module`. Put a `guard` on every entry point, read lists through `access.accessibleBy` in the query, and check every write in the service with `access.assert` on the loaded document wrapped in `subject(name, document)`, never on the subject name. `plugins/app/access/README.md` explains why.
+
+### Web apps
+
+Read `plugins/app/webapp/README.md` before you add a route or a socket for a Mini App page.
+
+- Put the guard of the domain on every route and socket of a page: a session only names the user. A banned user and a user without the grant get a session too.
+- Accept a socket with `webappSockets.accept` before any `await` in the handler, and send its token as the first message, never in the URL.
+- Declare every message of a page in `packages/webapp-protocol`, and handle a request in `requests` of the `WebappSocketApp` of its domain. Never read the messages of a socket in a route: the transport counts the budget, checks the access and keeps the order there.
+- In `packages/webapp-protocol` and `apps/clicker`, import a TypeBox builder and `Check` by name. `no-restricted-imports` refuses `Type` and `Value` there: they put every function of TypeBox into the bundle of a page.
+- Never log init data or a session token: each signs the user in until it expires.
+- Build the URL of a page with `resolveWebappUrl`, never by hand: the origin differs between production, a preview and local work.
 
 ## Rules
 
@@ -104,7 +122,7 @@ Read `plugins/app/telegram/README.md` before you write bot code. These rules bre
 - Use only TypeScript syntax that Node type stripping can erase: declare class fields and assign them in the constructor instead of parameter properties, and avoid `enum` and `namespace`. `erasableSyntaxOnly` in `apps/server/tsconfig.json` enforces it.
 - A constructor takes each dependency as its own parameter and assigns it to a field; do not wrap the dependencies in one `<Class>Dependencies` object.
 - Prefer `interface` over `type` for object shapes; use `type` for unions, intersections, mapped types and other cases where `interface` does not fit.
-- Avoid redundancy in method names: `HotelsService.find()`, not `HotelsService.getHotels()`.
+- Avoid redundancy in method names: `BotsRegistry.find()`, not `BotsRegistry.findBot()`.
 - Write comments and other text in the code in English.
 
 ### Tests
@@ -125,9 +143,14 @@ Read `plugins/app/telegram/README.md` before you write bot code. These rules bre
 - Valkey must be 9.0 or newer, locally and in `TEST_VALKEY_URL` for CI: the Telegram session uses `HPEXPIRE`.
 - MongoDB must be a replica set, locally and in `TEST_DATABASE_URL` for CI: a transaction of `transactions.run` fails on a standalone server.
 - Production runs 2 to 4 pods; a preview runs one pod. Keep state that several updates share in Valkey or MongoDB, never in the memory of a pod: a preview does not show that mistake.
-- Preview resources keep their Valkey data in memory; production persists it and never evicts keys.
+- Give a Valkey key a TTL, or delete it in code: production persists its data and never evicts a key. A preview does not show a key that stays forever: `valkey-dev` keeps its data in memory and evicts keys.
+- Keep `skipOnError` of the HTTP rate limit, the `commandTimeout` of its own Valkey client and `rateLimit: false` of `/live`: the limit counts in Valkey. Without the first and the last a Valkey outage answers `500` on every route and fails the liveness probe of every pod, and without the timeout a Valkey that stops answering holds every counted request.
+- Keep `cf-connecting-ip` as the first source of the client address in `client-address.ts`, and do not report it as a header that a client can forge: production is reachable only through the Cloudflare tunnel, and Cloudflare refuses a request that brings the header itself. On a preview the header is whatever the client sends: its host has no Cloudflare in front.
 - The liveness probe reads `/live`, which calls nothing outside the process and skips `@fastify/under-pressure` through `pressureExemptConfig`. `/status` checks MongoDB and Valkey and serves the startup and readiness probes. Never point liveness at a check of an external system: an outage then restarts every pod at once and fixes nothing.
 - Every resource prefixes its Valkey keys with `smart-assistant:<RESOURCE_NAME>:` through the `keyPrefix` option in `kv-valkey.ts`, so preview resources share `valkey-dev` safely. Code passes keys without the prefix; only `SCAN` patterns and the keys it returns carry the full key.
+- `server.dockerfile` and `clicker.dockerfile` each copy the `package.json` of every workspace: pnpm refuses `--frozen-lockfile` when a project of the lockfile is missing. A new workspace needs a `COPY` line in both.
+- Code reads `packages/webapp-protocol` from its `dist`, and the types come from its source. `tasks` in `pnpm-workspace.yaml` builds the package before `test`, `dev` and `start` of an app, but only in a command that selects the package: run an app through the root scripts, such as `pnpm test:server`, or with `--filter "server..."`. `pnpm --filter server test` without the dots builds nothing and reads the `dist` that is there.
+- `apps/clicker/sws.toml` sets the `Content-Security-Policy` of the clicker page. A new origin for a script, an image, a font or a socket needs an entry there: the tests do not load the page, and the browser reports a blocked request only in its console.
 - `ENVIRONMENT` (`production` | `preview`) is required. The chart sets `production` for `resourceName: main` and `preview` for every other resource; use `preview` in the root `.env` for local development.
 - The `s3` client of `plugins/external/s3.ts` and the five `S3_*` variables of `src/env.ts` have no reader yet: they are kept for a planned feature. Do not remove them as dead code.
 - `scripts/create-server-secret.js` writes the `server-secrets-*` secret, with the optional variables of its list when they are set. It replaces the whole secret and refuses to drop a key that the stored secret holds unless `--drop-missing` is passed. Keep `BOTS_ENCRYPTION_KEY` the same: a new or a missing key makes every stored bot token unreadable.

@@ -14,15 +14,18 @@ RUN npm install -g "$(node -p 'require("./package.json").packageManager')" \
 USER node
 
 COPY --chown=node:node pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY --chown=node:node apps/clicker/package.json ./apps/clicker/
 COPY --chown=node:node apps/server/package.json ./apps/server/
+COPY --chown=node:node packages/webapp-protocol/package.json ./packages/webapp-protocol/
 
-RUN pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile --filter server...
 
+COPY --chown=node:node packages/webapp-protocol ./packages/webapp-protocol
 COPY --chown=node:node apps/server ./apps/server
 
 FROM base AS build
 
-RUN pnpm --filter server build \
+RUN pnpm --filter "server..." build \
     && pnpm --filter server deploy --prod /base/deploy
 
 FROM node:26-alpine AS app

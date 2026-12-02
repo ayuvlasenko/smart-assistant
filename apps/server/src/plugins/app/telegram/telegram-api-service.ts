@@ -96,6 +96,10 @@ export class TelegramApiService {
         return this.call("deleteMyCommands", ...args);
     }
 
+    setChatMenuButton(...args: TelegramMethodArgs<"setChatMenuButton">) {
+        return this.call("setChatMenuButton", ...args);
+    }
+
     editMessageReplyMarkup(
         ...args: TelegramMethodArgs<"editMessageReplyMarkup">
     ) {

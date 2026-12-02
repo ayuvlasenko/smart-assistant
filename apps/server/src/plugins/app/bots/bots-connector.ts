@@ -5,6 +5,7 @@ import { AppLogger } from "../app-logger.js";
 import { TelegramBotService } from "../telegram/telegram-bot-service.js";
 import { TelegramBot, TelegramBots } from "../telegram/telegram-bots.js";
 import { TelegramCommandMenus } from "../telegram/telegram-command-menus.js";
+import { TelegramMenuButtons } from "../telegram/telegram-menu-buttons.js";
 import { isBotToken } from "./bot-entity.js";
 
 export interface BotProfile {
@@ -16,17 +17,20 @@ export class BotsConnector {
     private readonly telegramBots: TelegramBots;
     private readonly telegramBotService: TelegramBotService;
     private readonly telegramCommandMenus: TelegramCommandMenus;
+    private readonly telegramMenuButtons: TelegramMenuButtons;
     private readonly log: FastifyBaseLogger;
 
     constructor(
         telegramBots: TelegramBots,
         telegramBotService: TelegramBotService,
         telegramCommandMenus: TelegramCommandMenus,
+        telegramMenuButtons: TelegramMenuButtons,
         log: FastifyBaseLogger,
     ) {
         this.telegramBots = telegramBots;
         this.telegramBotService = telegramBotService;
         this.telegramCommandMenus = telegramCommandMenus;
+        this.telegramMenuButtons = telegramMenuButtons;
         this.log = log;
     }
 
@@ -91,6 +95,15 @@ export class BotsConnector {
                 "Failed to set the commands of a bot",
             );
         }
+
+        try {
+            await this.telegramMenuButtons.refresh(bot);
+        } catch (err) {
+            this.log.error(
+                { err, botId },
+                "Failed to set the menu button of a bot",
+            );
+        }
     }
 
     find(botId: string): Promise<TelegramBot | undefined> {
@@ -111,6 +124,27 @@ export class BotsConnector {
     refreshCommands(botId: string): Promise<void> {
         return this.telegramCommandMenus.syncBotById(botId);
     }
+
+    listMenuButtonModules(): string[] {
+        return this.telegramMenuButtons.listModules();
+    }
+
+    async applyMenuButton(botId: string): Promise<void> {
+        const bot = await this.telegramBots.find(botId);
+
+        if (!bot) {
+            return;
+        }
+
+        try {
+            await this.telegramMenuButtons.refresh(bot);
+        } catch (err) {
+            this.log.error(
+                { err, botId },
+                "Failed to set the menu button of a bot",
+            );
+        }
+    }
 }
 
 export default fp(
@@ -122,6 +156,9 @@ export default fp(
                 fastify.getDecorator<TelegramBotService>("telegramBotService"),
                 fastify.getDecorator<TelegramCommandMenus>(
                     "telegramCommandMenus",
+                ),
+                fastify.getDecorator<TelegramMenuButtons>(
+                    "telegramMenuButtons",
                 ),
                 fastify
                     .getDecorator<AppLogger>("appLogger")
@@ -136,6 +173,7 @@ export default fp(
             "telegram-bot-service",
             "telegram-bots",
             "telegram-command-menus",
+            "telegram-menu-buttons",
         ],
     },
 );

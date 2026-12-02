@@ -28,6 +28,7 @@ export const envSchema = Type.Object({
     TIME_ZONE: Type.String({ default: "UTC", format: "time-zone" }),
     TELEGRAM_WEBHOOK_SECRET_TOKEN: Type.String(),
     TELEGRAM_WEBHOOK_URL: Type.Optional(Type.String()),
+    WEBAPP_URL: Type.Optional(Type.String()),
     VALKEY_URL: Type.String(),
     VALKEY_CONNECT_TIMEOUT_MS: Type.Number({ default: 500 }),
 });

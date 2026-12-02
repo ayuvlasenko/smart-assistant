@@ -170,12 +170,10 @@ export class TelegramUpdateHandler {
         bot,
         update,
     }: TelegramUpdateRun): Promise<boolean> {
-        const claim = await this.lockService.tryAcquire(
+        return this.lockService.claim(
             `telegram:${bot.telegramId}:update:${update.update_id}`,
             updateClaimTtlMilliseconds,
         );
-
-        return claim !== undefined;
     }
 
     private async resolveUser(

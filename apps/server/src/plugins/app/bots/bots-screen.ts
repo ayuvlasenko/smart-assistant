@@ -76,6 +76,10 @@ export async function renderBot(
                 t("bots:startLabel"),
                 startModuleOf(t, botsService, bot),
             ),
+            formatTelegramHtmlLabeled(
+                t("bots:menuButtonLabel"),
+                menuButtonOf(t, botsService, bot),
+            ),
             ...(bot.disabledAt
                 ? []
                 : [
@@ -88,6 +92,11 @@ export async function renderBot(
                     botId: bot._id,
                 }),
                 scene.screenButton(t("bots:startModuleButton"), "startModule", {
+                    botId: bot._id,
+                }),
+            ],
+            [
+                scene.screenButton(t("bots:menuButtonButton"), "menuButton", {
                     botId: bot._id,
                 }),
             ],
@@ -197,6 +206,54 @@ export async function renderBotStartModule(
     );
 }
 
+export async function renderBotMenuButton(
+    { ctx, scene, botsService }: BotsView,
+    botId: string,
+): Promise<TelegramMessageContent> {
+    const { t } = ctx;
+    const bot = await botsService.find(ctx.user, botId);
+
+    if (!bot) {
+        return renderMissing(t, scene);
+    }
+
+    return buildTelegramHtmlMessage(
+        [
+            formatTelegramHtmlBold(
+                t("bots:menuButtonTitle", {
+                    bot: labelOf(t, botsService, bot),
+                }),
+            ),
+            escapeTelegramHtml(t("bots:menuButtonText")),
+        ],
+        [
+            ...botsService
+                .listMenuButtonModules(bot)
+                .map((module) => [
+                    scene.button(
+                        formatChoice(
+                            module.title(t),
+                            bot.menuButtonModule === module.name,
+                        ),
+                        "pickMenuButton",
+                        module.name,
+                    ),
+                ]),
+            [
+                scene.button(
+                    formatChoice(
+                        t("bots:menuButtonCommandsButton"),
+                        bot.menuButtonModule === undefined,
+                    ),
+                    "pickMenuButton",
+                    null,
+                ),
+            ],
+            [scene.backButton(t("bots:backButton"))],
+        ],
+    );
+}
+
 export async function renderBotOwnerInvite(
     { ctx, scene, botsService }: BotsView,
     botId: string,
@@ -285,6 +342,18 @@ function startModuleOf(
         .find(({ name }) => name === bot.startModule);
 
     return module ? module.title(t) : t("bots:startWelcome");
+}
+
+function menuButtonOf(
+    t: Translate,
+    botsService: BotsService,
+    bot: BotEntity,
+): string {
+    const module = botsService
+        .listMenuButtonModules(bot)
+        .find(({ name }) => name === bot.menuButtonModule);
+
+    return module ? module.title(t) : t("bots:menuButtonCommands");
 }
 
 function formatChoice(title: string, isChosen: boolean): string {

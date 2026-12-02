@@ -1,0 +1,58 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/yannh/kubernetes-json-schema/master/v1.31.0-standalone/deployment-apps-v1.json
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: clicker-{{ .Values.resourceName }}
+  labels:
+    app: clicker
+spec:
+  replicas: {{ ternary .Values.clicker.replicas.production .Values.clicker.replicas.preview (eq .Values.resourceName "main") }}
+  revisionHistoryLimit: {{ .Values.clicker.revisionHistoryLimit }}
+  progressDeadlineSeconds: {{ .Values.clicker.progressDeadlineSeconds }}
+  selector:
+    matchLabels:
+      app: clicker
+      resourceName: {{ .Values.resourceName }}
+  template:
+    metadata:
+      labels:
+        app: clicker
+        resourceName: {{ .Values.resourceName }}
+    spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: clicker
+              resourceName: {{ .Values.resourceName }}
+          matchLabelKeys:
+            - pod-template-hash
+      containers:
+        - name: clicker
+          image: "{{ .Values.clicker.image.repository }}:{{ .Values.clicker.image.tag }}"
+          imagePullPolicy: {{ .Values.clicker.image.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.clicker.port }}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: {{ .Values.clicker.port }}
+            {{- toYaml .Values.clicker.probes.readiness | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: {{ .Values.clicker.port }}
+            {{- toYaml .Values.clicker.probes.liveness | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: {{ .Values.clicker.runAsUser }}
+            runAsGroup: {{ .Values.clicker.runAsUser }}
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            {{- toYaml .Values.clicker.resources | nindent 12 }}

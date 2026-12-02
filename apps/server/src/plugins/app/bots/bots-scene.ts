@@ -12,6 +12,7 @@ import { textStep } from "../telegram/telegram-steps.js";
 import { BotsSubjects, isBotToken } from "./bot-entity.js";
 import {
     renderBot,
+    renderBotMenuButton,
     renderBotModules,
     renderBotOwnerInvite,
     renderBotsList,
@@ -33,6 +34,7 @@ export const botsScreens = {
     bot: Type.Object({ botId: Type.String() }),
     modules: Type.Object({ botId: Type.String() }),
     startModule: Type.Object({ botId: Type.String() }),
+    menuButton: Type.Object({ botId: Type.String() }),
     ownerInvite: Type.Object({ botId: Type.String(), token: Type.String() }),
 };
 
@@ -40,6 +42,7 @@ export const botsButtonValues = {
     add: Type.Null(),
     toggle: Type.String(),
     pickStart: Type.Union([Type.String(), Type.Null()]),
+    pickMenuButton: Type.Union([Type.String(), Type.Null()]),
     ownerInvite: Type.String(),
     webhook: Type.String(),
     token: Type.String(),
@@ -127,6 +130,13 @@ export function createBotsScene(
                     await renderBotStartModule(viewOf(ctx, scene), botId),
                 ],
             },
+            menuButton: {
+                params: botsScreens.menuButton,
+                guard: canUpdate,
+                render: async (ctx, scene, { botId }) => [
+                    await renderBotMenuButton(viewOf(ctx, scene), botId),
+                ],
+            },
             ownerInvite: {
                 params: botsScreens.ownerInvite,
                 guard: canUpdate,
@@ -167,6 +177,19 @@ export function createBotsScene(
                 handle: async (ctx, scene, module) => {
                     if (scene.screen.name === "startModule") {
                         await botsService.setStartModule(
+                            ctx.user,
+                            scene.screen.params.botId,
+                            module,
+                        );
+                    }
+                },
+            },
+            pickMenuButton: {
+                value: botsButtonValues.pickMenuButton,
+                guard: canUpdate,
+                handle: async (ctx, scene, module) => {
+                    if (scene.screen.name === "menuButton") {
+                        await botsService.setMenuButtonModule(
                             ctx.user,
                             scene.screen.params.botId,
                             module,

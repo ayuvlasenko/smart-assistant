@@ -47,6 +47,7 @@ import telegramChatsPlugin, {
 import telegramCommandMenusPlugin, {
     TelegramCommandMenus,
 } from "../plugins/app/telegram/telegram-command-menus.js";
+import telegramMenuButtonsPlugin from "../plugins/app/telegram/telegram-menu-buttons.js";
 import telegramMetricsPlugin from "../plugins/app/telegram/telegram-metrics.js";
 import telegramRouterPlugin, {
     TelegramRouter,
@@ -194,6 +195,7 @@ export async function buildTelegramBotServiceTestApp({
     app.register(telegramStartEntriesPlugin);
     app.register(telegramSystemHandlersPlugin);
     app.register(telegramCommandMenusPlugin);
+    app.register(telegramMenuButtonsPlugin);
     app.register(telegramPlugin);
     app.register(telegramUpdateHandlerPlugin);
 

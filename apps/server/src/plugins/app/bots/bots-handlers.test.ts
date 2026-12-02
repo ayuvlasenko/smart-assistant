@@ -15,6 +15,10 @@ import {
 } from "../../../test/telegram-fixtures.js";
 import { buildUserEntity } from "../../../test/user-fixtures.js";
 import { adminGrant } from "../access/access-service.js";
+import clickerHandlersPlugin, {
+    clickerModule,
+} from "../clicker/clicker-handlers.js";
+import { clickerLocales } from "../clicker/clicker-locales.js";
 import pingHandlersPlugin from "../ping/ping-handlers.js";
 import { pingLocales } from "../ping/ping-locales.js";
 import pokerHandlersPlugin, {
@@ -24,6 +28,7 @@ import { pokerLocales } from "../poker/poker-locales.js";
 import pokerRoomsRepositoryPlugin from "../poker/poker-rooms-repository.js";
 import pokerRoomsServicePlugin from "../poker/poker-rooms-service.js";
 import { resolveTelegramWebhookUrl } from "../telegram/telegram-bot-service.js";
+import { TelegramCommandMenus } from "../telegram/telegram-command-menus.js";
 import { telegramLocales } from "../telegram/telegram-locales.js";
 import { telegramWebhookSecret } from "../telegram/telegram-webhook-secret.js";
 import { UserEntity } from "../users/user-entity.js";
@@ -244,6 +249,161 @@ void describe("/bots", () => {
             (await bot.botsService.setStartModule(actor, childId, "poker"))
                 ?.startModule,
             undefined,
+        );
+    });
+
+    void it("picks the menu button of a bot and gives the commands back when the module is turned off", async (t) => {
+        const bot = await buildBot(t, { plugins: [clickerHandlersPlugin] });
+        const admin = buildTelegramPrivateChat({ id: 987657025 });
+        const actor = await allowAdmin(bot, admin);
+        const childId = await addChild(bot, actor);
+        const clickerTitle = clickerLocales.en.section;
+        const readButtons = () =>
+            bot.childApis
+                .get("42")
+                ?.setChatMenuButton.mock.calls.map(
+                    ({ arguments: [args] }) => args.menu_button,
+                );
+
+        await bot.botsService.toggleModule(actor, childId, clickerModule);
+        await bot.sendText(admin, "/bots");
+        await bot.pressButton(admin, childLabel);
+        await bot.pressButton(admin, en.menuButtonButton);
+
+        assert.deepEqual(await bot.readButtonLabels(admin.id), [
+            `⚪ ${clickerTitle}`,
+            `🔘 ${en.menuButtonCommandsButton}`,
+            en.backButton,
+        ]);
+        assert.deepEqual(readButtons(), []);
+
+        await bot.pressButton(admin, `⚪ ${clickerTitle}`);
+        await bot.pressButton(admin, `🔘 ${clickerTitle}`);
+
+        assert.equal(
+            (await bot.telegramBots.find(childId))?.menuButtonModule,
+            clickerModule,
+        );
+        assert.deepEqual(readButtons(), [
+            {
+                type: "web_app",
+                text: clickerLocales.en.menuButton,
+                web_app: { url: "https://foo.bar/clicker/?bot=42" },
+            },
+        ]);
+
+        await bot.botsService.toggleModule(actor, childId, clickerModule);
+
+        assert.equal(
+            (await bot.telegramBots.find(childId))?.menuButtonModule,
+            undefined,
+        );
+        assert.deepEqual(readButtons()?.at(-1), { type: "commands" });
+        assert.equal(
+            (
+                await bot.botsService.setMenuButtonModule(
+                    actor,
+                    childId,
+                    clickerModule,
+                )
+            )?.menuButtonModule,
+            undefined,
+        );
+    });
+
+    void it("gives the commands back on start when the menu button is removed from a stopped bot", async (t) => {
+        const bot = await buildBot(t, { plugins: [clickerHandlersPlugin] });
+        const admin = buildTelegramPrivateChat({ id: 987657026 });
+        const actor = await allowAdmin(bot, admin);
+        const childId = await addChild(bot, actor);
+
+        await bot.botsService.toggleModule(actor, childId, clickerModule);
+        await bot.botsService.setMenuButtonModule(
+            actor,
+            childId,
+            clickerModule,
+        );
+        await bot.botsService.stop(actor, childId);
+        await bot.botsService.setMenuButtonModule(actor, childId, null);
+
+        assert.deepEqual(readMenuButtonTypes(bot), ["web_app"]);
+
+        await bot.botsService.start(actor, childId);
+
+        assert.deepEqual(readMenuButtonTypes(bot), ["web_app", "commands"]);
+    });
+
+    void it("sets the menu button again when its module is turned off after Commands was picked", async (t) => {
+        const bot = await buildBot(t, { plugins: [clickerHandlersPlugin] });
+        const admin = buildTelegramPrivateChat({ id: 987657028 });
+        const actor = await allowAdmin(bot, admin);
+        const childId = await addChild(bot, actor);
+
+        await bot.botsService.toggleModule(actor, childId, clickerModule);
+        await bot.botsService.setMenuButtonModule(
+            actor,
+            childId,
+            clickerModule,
+        );
+        await bot.botsService.setMenuButtonModule(actor, childId, null);
+
+        assert.deepEqual(readMenuButtonTypes(bot), ["web_app", "commands"]);
+
+        await bot.botsService.toggleModule(actor, childId, clickerModule);
+
+        assert.deepEqual(readMenuButtonTypes(bot), [
+            "web_app",
+            "commands",
+            "commands",
+        ]);
+    });
+
+    void it("gives the commands back when the command menu fails after the module is turned off", async (t) => {
+        const bot = await buildBot(t, { plugins: [clickerHandlersPlugin] });
+        const admin = buildTelegramPrivateChat({ id: 987657029 });
+        const actor = await allowAdmin(bot, admin);
+        const childId = await addChild(bot, actor);
+
+        await bot.botsService.toggleModule(actor, childId, clickerModule);
+        await bot.botsService.setMenuButtonModule(
+            actor,
+            childId,
+            clickerModule,
+        );
+        t.mock.method(
+            bot.app.getDecorator<TelegramCommandMenus>("telegramCommandMenus"),
+            "syncBotById",
+            async () => {
+                throw new Error("The command menu failed");
+            },
+        );
+
+        await assert.rejects(
+            bot.botsService.toggleModule(actor, childId, clickerModule),
+            /The command menu failed/,
+        );
+
+        assert.deepEqual(
+            bot.childApis.get("42")?.setChatMenuButton.mock.calls.at(-1)
+                ?.arguments[0].menu_button,
+            { type: "commands" },
+        );
+    });
+
+    void it("leaves the menu button of a bot alone when Commands is picked before any module", async (t) => {
+        const bot = await buildBot(t, { plugins: [clickerHandlersPlugin] });
+        const admin = buildTelegramPrivateChat({ id: 987657027 });
+        const actor = await allowAdmin(bot, admin);
+        const childId = await addChild(bot, actor);
+
+        await bot.botsService.toggleModule(actor, childId, clickerModule);
+        await bot.botsService.setMenuButtonModule(actor, childId, null);
+        await bot.botsService.stop(actor, childId);
+        await bot.botsService.start(actor, childId);
+
+        assert.equal(
+            bot.childApis.get("42")?.setChatMenuButton.mock.callCount(),
+            0,
         );
     });
 
@@ -652,6 +812,16 @@ void describe("/bots", () => {
         );
     });
 });
+
+function readMenuButtonTypes(bot: BotsBot): (string | undefined)[] {
+    return (
+        bot.childApis
+            .get("42")
+            ?.setChatMenuButton.mock.calls.map(
+                ({ arguments: [args] }) => args.menu_button?.type,
+            ) ?? []
+    );
+}
 
 function buildBot(
     t: TestContext,

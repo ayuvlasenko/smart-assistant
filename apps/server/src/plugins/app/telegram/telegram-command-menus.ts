@@ -205,18 +205,13 @@ export class TelegramCommandMenus {
             menus: TelegramBotMenu[],
         ) => Promise<void>,
     ): Promise<void> {
-        const lock = await this.lockService.acquire(
+        await using _lock = await this.lockService.acquire(
             `telegram:${bot.telegramId}:commands:lock`,
             botMenuLockOptions,
         );
+        const current = (await this.telegramBots.find(bot.id)) ?? bot;
 
-        try {
-            const current = (await this.telegramBots.find(bot.id)) ?? bot;
-
-            await update(current, await this.buildBotMenus(current));
-        } finally {
-            await lock[Symbol.asyncDispose]();
-        }
+        await update(current, await this.buildBotMenus(current));
     }
 
     private async setBotMenus(

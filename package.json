@@ -22,7 +22,12 @@
     "format": "pnpm format:md && prettier --write \"scripts/**/*.js\" && eslint --fix \"scripts/**/*.js\" && pnpm -r format",
     "lint:md": "prettier --check \"**/*.md\"",
     "format:md": "prettier --write \"**/*.md\"",
-    "test": "node --test \"scripts/**/*.test.js\" && pnpm -r test"
+    "typecheck": "pnpm -r typecheck",
+    "test": "node --test \"scripts/**/*.test.js\" && pnpm -r test",
+    "test:server": "pnpm --filter \"server...\" test",
+    "test:clicker": "pnpm --filter \"clicker...\" test",
+    "dev:server": "pnpm --filter \"server...\" dev",
+    "dev:clicker": "pnpm --filter \"clicker...\" dev"
   },
   "devDependencies": {
     "@stylistic/eslint-plugin": "5.10.0",

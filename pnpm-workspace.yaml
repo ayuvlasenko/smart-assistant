@@ -1,10 +1,21 @@
 packages:
   - apps/*
+  - packages/*
 
 minimumReleaseAge: 2880
 trustLockfile: true
 saveExact: true
-injectWorkspacePackages: true
 
 allowBuilds:
   esbuild: true
+
+tasks:
+  test:
+    dependsOn:
+      - ^build
+  dev:
+    dependsOn:
+      - ^build
+  start:
+    dependsOn:
+      - ^build

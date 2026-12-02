@@ -183,18 +183,29 @@ void describe("LockService", () => {
         assert.ok((await client.pttl("lock:6")) > 1_000);
     });
 
-    void it("gives a claim to one caller until it is released", async (t) => {
+    void it("gives a lock without a wait to one caller until it is released", async (t) => {
         const { lockService } = await buildCacheServiceTestApp({ t });
 
-        const first = await lockService.tryAcquire("claim:1", 10_000);
-        const second = await lockService.tryAcquire("claim:1", 10_000);
+        const first = await lockService.tryAcquire("lock:7", 10_000);
+        const second = await lockService.tryAcquire("lock:7", 10_000);
 
         assert.ok(first);
         assert.equal(second, undefined);
 
-        await lockService.release(first);
+        await first[Symbol.asyncDispose]();
 
-        assert.ok(await lockService.tryAcquire("claim:1", 10_000));
+        assert.ok(await lockService.tryAcquire("lock:7", 10_000));
+    });
+
+    void it("claims a key once until its TTL runs out", async (t) => {
+        const { lockService } = await buildCacheServiceTestApp({ t });
+
+        assert.equal(await lockService.claim("claim:1", 200), true);
+        assert.equal(await lockService.claim("claim:1", 200), false);
+
+        await setTimeout(250);
+
+        assert.equal(await lockService.claim("claim:1", 200), true);
     });
 
     void it("records the wait and hold times by lock name", async (t) => {
