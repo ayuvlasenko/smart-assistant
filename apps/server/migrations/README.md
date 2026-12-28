@@ -65,33 +65,33 @@ migrations         { "fileName": "20261122130000-add-ledger-indexes.js", "applie
 migrations_lock    { "createdAt": … }
 ```
 
-`migrations` is the changelog, `changelogCollectionName`, and `migrations_lock` is the lock, `lockCollectionName`. The ArgoCD application is `smart-assistant-<resource>-migration`, and its Job is `migration-<resource>`: `main` for production and `pr-<number>` for a preview.
+`migrations` is the changelog, `changelogCollectionName`, and `migrations_lock` is the lock, `lockCollectionName`. The Job is `migration-<resource>`, a hook of the Helm release `smart-assistant-<resource>`: `main` for production in the namespace `smart-assistant`, and `pr-<number>` for a preview in `smart-assistant-preview`.
 
 **Walk-through.** A push to the branch of pull request 31.
 
 1. The `build` job of `.github/workflows/ci.yaml` builds the image of the commit.
-2. The `migrate` job points the application `smart-assistant-pr-31-migration` at `deploy/migration` and syncs it. The chart is one Job, an ArgoCD `Sync` hook.
+2. The `deploy` job runs `helm upgrade --install` on the chart in `deploy/`. The Job is its `pre-install` and `pre-upgrade` hook, so Helm runs it before it touches anything else.
 3. The Job runs `migrate-mongo up -f migrate-mongo-config.js` in the server image, with the secrets of the resource, so `DATABASE_URL` is the one that the pods get.
 4. `migrate-mongo` adds the lock, runs the new files in the order of their names, writes each into `migrations` and removes the lock.
-5. The `migrate` job waits for the sync for up to 300 s. The `deploy` job needs it and starts the new pods.
+5. Helm waits for the Job, removes it and only then starts the new pods.
 
 **Edge cases.**
 
 - The old pods work with the migrated data from step 4 until the new pods replace them. The other previews work with it until their branches get the migration, and a migration of a branch that never merges stays in the dev database.
 - `up` makes its list of new files before it looks for the lock. So a run that makes the list while another run works, and looks for the lock after that run has removed it, runs the same files again.
 - Two runs that start in the same moment both find no lock and both run the new files: the lock does not stop them. The Jobs of two previews on the dev database can meet that way, and each new file then runs twice at the same time.
-- A migration that throws removes the lock. The Job tries again, up to `backoffLimit` times, and then the `migrate` job fails and nothing is deployed.
-- `lockTtl` in `migrate-mongo-config.js` equals `migration.activeDeadlineSeconds` in `deploy/migration/values.yaml`, 300 s. A Job that Kubernetes stops leaves its lock, and the TTL index removes it. With a shorter `lockTtl` the lock of a migration that still runs goes away, and the run of another preview starts beside it. With a longer one a stopped Job blocks every run for longer.
-- CI skips a draft pull request, so nothing migrates for it. The `migrate` job also does nothing for a pull request that is closed by the time it runs.
+- A migration that throws removes the lock. The Job tries again, up to `backoffLimit` times, and then Helm stops, the `deploy` job fails and the old pods stay. The failed Job stays too, until the next deploy replaces it.
+- `lockTtl` in `migrate-mongo-config.js` equals `migration.activeDeadlineSeconds` in `deploy/values.yaml`, 300 s. A Job that Kubernetes stops leaves its lock, and the TTL index removes it. With a shorter `lockTtl` the lock of a migration that still runs goes away, and the run of another preview starts beside it. With a longer one a stopped Job blocks every run for longer.
+- CI skips a draft pull request, so nothing migrates for it. For a pull request that is closed by the time the `deploy` job runs, the job removes the preview instead.
 - `buildTestMongo` in `src/test/mongo.ts` runs every migration on a new test database, with `lockTtl: 0`, which turns the lock off. So a migration that fails breaks the tests, and a test database has the indexes of production.
 - `migrate-mongo-config.js` throws when `DATABASE_URL` names no database in its path.
 
 ## Files
 
-| File                                                    | Owns                                        | Section                                                                                         |
-| ------------------------------------------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `<timestamp>-<what-it-does>.js`                         | One change of stored data or of an index    | [Writing a migration](#writing-a-migration)                                                     |
-| `../migrate-mongo-config.js`                            | The collections, the lock and the database  | [A migration runs before the pods that need it](#a-migration-runs-before-the-pods-that-need-it) |
-| `../../../deploy/migration/`                            | The chart of the migration Job              | [A migration runs before the pods that need it](#a-migration-runs-before-the-pods-that-need-it) |
-| `../../../.github/workflows/ci.yaml`, the `migrate` job | Running the Job before the deploy           | [A migration runs before the pods that need it](#a-migration-runs-before-the-pods-that-need-it) |
-| `../src/test/mongo.ts`                                  | Running every migration for a test database | [A migration runs before the pods that need it](#a-migration-runs-before-the-pods-that-need-it) |
+| File                                                   | Owns                                        | Section                                                                                         |
+| ------------------------------------------------------ | ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `<timestamp>-<what-it-does>.js`                        | One change of stored data or of an index    | [Writing a migration](#writing-a-migration)                                                     |
+| `../migrate-mongo-config.js`                           | The collections, the lock and the database  | [A migration runs before the pods that need it](#a-migration-runs-before-the-pods-that-need-it) |
+| `../../../deploy/templates/migration-job.yaml`         | The migration Job                           | [A migration runs before the pods that need it](#a-migration-runs-before-the-pods-that-need-it) |
+| `../../../.github/workflows/ci.yaml`, the `deploy` job | Running the Job before the deploy           | [A migration runs before the pods that need it](#a-migration-runs-before-the-pods-that-need-it) |
+| `../src/test/mongo.ts`                                 | Running every migration for a test database | [A migration runs before the pods that need it](#a-migration-runs-before-the-pods-that-need-it) |

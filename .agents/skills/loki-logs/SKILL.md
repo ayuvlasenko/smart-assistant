@@ -35,13 +35,13 @@ Loki indexes only the labels, so a query starts with them and filters everything
 
 | Label          | Values                                                                                                             |
 | -------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `service_name` | `smart-assistant-server-main` is production, `smart-assistant-server-pr-<number>` is a preview                      |
-| `namespace`    | `smart-assistant` for every pod of the project                                                                      |
+| `service_name` | `smart-assistant-server-main` is production, `smart-assistant-preview-server-pr-<number>` is a preview                      |
+| `namespace`    | `smart-assistant` for production, `smart-assistant-preview` for the previews                                                                      |
 | `app`          | `server`, or `migration` for a migration job                                                                        |
 | `level`        | `info`, `warn`, `error`. Lines from before the levels got names have `30`, `40`, `50`: match both, as `"error\|50"` |
 
 - Other projects of the cluster also have a `resource_name="main"`, so never select by `resource_name` alone.
-- A migration job is its own stream, `smart-assistant-migration-main` or `smart-assistant-migration-pr-<number>`. Its lines are plain text without a level, such as `MIGRATED UP: …`, so read them without `| json` and without `jq`.
+- A migration job is its own stream, `smart-assistant-migration-main` or `smart-assistant-preview-migration-pr-<number>`. Its lines are plain text without a level, such as `MIGRATED UP: …`, so read them without `| json` and without `jq`.
 - The previews share the bots of the development database, and a bot answers only the preview that took its webhook last. So check which preview a line comes from before you read it as the behavior of a branch.
 
 ## Fields of a line

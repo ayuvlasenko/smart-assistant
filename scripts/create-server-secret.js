@@ -5,7 +5,9 @@ import { execSync } from "node:child_process";
 import readline from "node:readline";
 import { pathToFileURL } from "node:url";
 
-const NAMESPACE = "smart-assistant";
+const NAMESPACE = process.argv.includes("--preview")
+    ? "smart-assistant-preview"
+    : "smart-assistant";
 
 const REQUIRED_ENV_VARS = [
     "DATABASE_URL",
@@ -207,7 +209,9 @@ async function main() {
     const branchSlug = getBranchSlug();
     const prNumber = getPrNumber();
 
-    console.log("Create Kubernetes secret for smart-assistant server\n");
+    console.log(
+        `Create Kubernetes secret for the server in "${NAMESPACE}"${NAMESPACE === "smart-assistant" ? ", pass --preview for the previews" : ""}\n`,
+    );
 
     try {
         const existing = execSync(
@@ -232,7 +236,9 @@ async function main() {
     }
 
     console.log("\nExamples:");
-    console.log("  - server-secrets-base (shared by all deployments)");
+    console.log(
+        "  - server-secrets-base (shared by every deployment in the namespace)",
+    );
     if (branchSlug) {
         console.log(`  - server-secrets-${branchSlug} (current branch)`);
     } else {
