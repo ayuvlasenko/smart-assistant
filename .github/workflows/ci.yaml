@@ -41,9 +41,6 @@ jobs:
   build:
     needs: check
     runs-on: arc-ayuvlasenko-smart-assistant-build-a9f0f8
-    concurrency:
-      group: build-${{ github.event.pull_request.number || github.ref_name }}
-      cancel-in-progress: true
     steps:
       - if: github.event_name == 'pull_request'
         uses: actions/checkout@v5
