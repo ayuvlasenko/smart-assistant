@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   check:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: arc-ayuvlasenko-smart-assistant-gen-a9f0f8
     concurrency:
       group: check-${{ github.event.pull_request.number || github.ref_name }}
@@ -54,14 +54,10 @@ jobs:
 
       - name: Docker meta
         id: meta
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          if [ "${{ github.event_name }}" == "pull_request" ]; then
-            BRANCH="${{ github.head_ref }}"
-            SOURCE_SHA="${{ github.event.pull_request.head.sha }}"
-          else
-            BRANCH="${{ github.ref_name }}"
-            SOURCE_SHA="${GITHUB_SHA}"
-          fi
           BRANCH=$(echo "$BRANCH" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')
           SHORT_SHA=${SOURCE_SHA::7}
           echo "short-sha=$SHORT_SHA" >> $GITHUB_OUTPUT
@@ -124,26 +120,36 @@ jobs:
         env:
           BRANCH: ${{ needs.build.outputs.branch }}
           IMAGE_TAG: ${{ needs.build.outputs.image-tag }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          github() {
+            curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/$1"
+          }
+
           if [ -n "$PR_NUMBER" ]; then
-            PR_STATE=$(curl -fsSL \
-              -H "Authorization: Bearer $GH_TOKEN" \
-              -H "Accept: application/vnd.github+json" \
-              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" | jq -r '.state')
-            if [ "$PR_STATE" != "open" ]; then
-              echo "PR #$PR_NUMBER is $PR_STATE, removing its preview instead."
+            PR=$(github "pulls/$PR_NUMBER")
+            if [ "$(jq -r .state <<< "$PR")" != "open" ]; then
+              echo "PR #$PR_NUMBER is closed, removing its preview instead."
               ./scripts/remove-preview.sh "$PR_NUMBER"
               exit 0
             fi
+            LATEST_SHA=$(jq -r .head.sha <<< "$PR")
             NAMESPACE=smart-assistant-preview
             RESOURCE_NAME="pr-$PR_NUMBER"
             URL="https://$RESOURCE_NAME.smart-assistant.bambom.org"
           else
+            LATEST_SHA=$(github "commits/main" | jq -r .sha)
             NAMESPACE=smart-assistant
             RESOURCE_NAME="$BRANCH"
             URL="https://smart-assistant.bambom.org"
+          fi
+
+          if [ "$SOURCE_SHA" != "$LATEST_SHA" ]; then
+            echo "$SOURCE_SHA is not the latest commit any more, leaving the deploy to $LATEST_SHA."
+            exit 0
           fi
 
           helm upgrade --install "smart-assistant-$RESOURCE_NAME" deploy \
@@ -172,5 +178,5 @@ jobs:
           RESOURCE_NAME: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || needs.build.outputs.branch }}
         run: |
           kubectl get pods -n "$NAMESPACE" -l "resourceName=$RESOURCE_NAME"
-          kubectl logs -n "$NAMESPACE" -l "resourceName=$RESOURCE_NAME" --all-containers --prefix --tail=50 || true
           kubectl events -n "$NAMESPACE" --types=Warning | tail -20
+          echo "The logs of the pods are in Loki. This log is public, so they are not printed here."

@@ -236,7 +236,9 @@ async function main() {
     }
 
     console.log("\nExamples:");
-    console.log("  - server-secrets-base (shared by all deployments)");
+    console.log(
+        "  - server-secrets-base (shared by every deployment in the namespace)",
+    );
     if (branchSlug) {
         console.log(`  - server-secrets-${branchSlug} (current branch)`);
     } else {
