@@ -7,14 +7,16 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 
-concurrency:
-  group: deploy-${{ github.event.pull_request.number || github.ref_name }}
-  cancel-in-progress: true
+permissions:
+  contents: read
 
 jobs:
   check:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: arc-ayuvlasenko-smart-assistant-gen-a9f0f8
+    concurrency:
+      group: check-${{ github.event.pull_request.number || github.ref_name }}
+      cancel-in-progress: true
     env:
       DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
       VALKEY_URL: ${{ secrets.TEST_VALKEY_URL }}
@@ -38,7 +40,10 @@ jobs:
 
   build:
     needs: check
-    runs-on: arc-ayuvlasenko-smart-assistant-dind-a9f0f8
+    runs-on: arc-ayuvlasenko-smart-assistant-build-a9f0f8
+    concurrency:
+      group: build-${{ github.event.pull_request.number || github.ref_name }}
+      cancel-in-progress: true
     steps:
       - if: github.event_name == 'pull_request'
         uses: actions/checkout@v5
@@ -46,9 +51,6 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
       - if: github.event_name != 'pull_request'
         uses: actions/checkout@v5
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
 
       - name: Docker meta
         id: meta
@@ -71,8 +73,8 @@ jobs:
         run: |
           REGISTRY="${{ vars.DOCKER_REGISTRY }}"
           SHORT_SHA="${{ steps.meta.outputs.short-sha }}"
-          if docker manifest inspect $REGISTRY/smart-assistant-server:$SHORT_SHA &>/dev/null && \
-             docker manifest inspect $REGISTRY/smart-assistant-clicker:$SHORT_SHA &>/dev/null; then
+          if docker buildx imagetools inspect $REGISTRY/smart-assistant-server:$SHORT_SHA &>/dev/null && \
+             docker buildx imagetools inspect $REGISTRY/smart-assistant-clicker:$SHORT_SHA &>/dev/null; then
             echo "exists=true" >> $GITHUB_OUTPUT
             echo "Images for $SHORT_SHA already exist, skipping build"
           else
@@ -81,11 +83,7 @@ jobs:
 
       - name: Build and push
         if: steps.check.outputs.exists != 'true'
-        uses: docker/bake-action@v7
-        with:
-          source: .
-          push: true
-          files: docker-bake.hcl
+        run: docker buildx bake --push
         env:
           REGISTRY: ${{ vars.DOCKER_REGISTRY }}
           SHORT_SHA: ${{ steps.meta.outputs.short-sha }}
@@ -106,161 +104,73 @@ jobs:
       short-sha: ${{ steps.meta.outputs.short-sha }}
       branch: ${{ steps.meta.outputs.branch }}
 
-  migrate:
+  deploy:
     needs: build
     runs-on: arc-ayuvlasenko-smart-assistant-gen-a9f0f8
     if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.head_ref != 'main')
+    concurrency:
+      group: deploy-${{ github.event.pull_request.number || github.ref_name }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: read
     steps:
-      - name: Install ArgoCD CLI
-        run: |
-          mkdir -p $HOME/.local/bin
-          ARCH=$(uname -m)
-          if [ "$ARCH" = "aarch64" ] || [ "$ARCH" = "arm64" ]; then
-            ARGOCD_ARCH="arm64"
-          else
-            ARGOCD_ARCH="amd64"
-          fi
-          curl -sSL -o $HOME/.local/bin/argocd https://s3.bambom.org/tools/argocd-linux-${ARGOCD_ARCH}
-          chmod +x $HOME/.local/bin/argocd
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
-
-      - name: Migrate
-        env:
-          ARGOCD_SERVER: ${{ vars.ARGOCD_SERVER }}
-          ARGOCD_AUTH_TOKEN: ${{ secrets.ARGOCD_TOKEN }}
-        run: |
-          BRANCH="${{ needs.build.outputs.branch }}"
-          IMAGE_TAG="${{ needs.build.outputs.image-tag }}"
-
-          if [ "${{ github.event_name }}" == "pull_request" ]; then
-            RESOURCE_NAME="pr-${{ github.event.pull_request.number }}"
-            TARGET_REVISION="${{ github.event.pull_request.head.ref }}"
-            SYNC_REVISION="${{ github.event.pull_request.head.sha }}"
-
-            PR_STATE=$(curl -fsSL \
-              -H "Authorization: Bearer ${{ github.token }}" \
-              -H "Accept: application/vnd.github+json" \
-              "${{ github.api_url }}/repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}" | jq -r '.state')
-            if [ "$PR_STATE" != "open" ]; then
-              echo "PR #${{ github.event.pull_request.number }} is $PR_STATE, skipping migration."
-              exit 0
-            fi
-          else
-            RESOURCE_NAME="$BRANCH"
-            TARGET_REVISION="${{ github.ref_name }}"
-            SYNC_REVISION="$TARGET_REVISION"
-          fi
-
-          MIGRATION_APP_NAME="smart-assistant-$RESOURCE_NAME-migration"
-
-          argocd app create "$MIGRATION_APP_NAME" \
-            --upsert \
-            --project default \
-            --repo https://github.com/ayuvlasenko/smart-assistant.git \
-            --path deploy/migration \
-            --revision "$TARGET_REVISION" \
-            --dest-server https://kubernetes.default.svc \
-            --dest-namespace smart-assistant \
-            --grpc-web
-
-          argocd app set "$MIGRATION_APP_NAME" \
-            --revision "$TARGET_REVISION" \
-            --helm-set server.image.tag="$IMAGE_TAG" \
-            --helm-set resourceName="$RESOURCE_NAME" \
-            --helm-set branch="$BRANCH" \
-            --grpc-web
-
-          argocd app sync "$MIGRATION_APP_NAME" --revision "$SYNC_REVISION" --grpc-web
-          argocd app wait "$MIGRATION_APP_NAME" --timeout 300 --operation --sync --grpc-web
-
-          echo "## Migration Complete" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Property | Value |" >> $GITHUB_STEP_SUMMARY
-          echo "|----------|-------|" >> $GITHUB_STEP_SUMMARY
-          echo "| App | $MIGRATION_APP_NAME |" >> $GITHUB_STEP_SUMMARY
-          echo "| Branch | $BRANCH |" >> $GITHUB_STEP_SUMMARY
-          echo "| Image | \`$IMAGE_TAG\` |" >> $GITHUB_STEP_SUMMARY
-
-  deploy:
-    needs: [build, migrate]
-    runs-on: arc-ayuvlasenko-smart-assistant-gen-a9f0f8
-    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.head_ref != 'main')
-    steps:
-      - name: Install ArgoCD CLI
-        run: |
-          mkdir -p $HOME/.local/bin
-          ARCH=$(uname -m)
-          if [ "$ARCH" = "aarch64" ] || [ "$ARCH" = "arm64" ]; then
-            ARGOCD_ARCH="arm64"
-          else
-            ARGOCD_ARCH="amd64"
-          fi
-          curl -sSL -o $HOME/.local/bin/argocd https://s3.bambom.org/tools/argocd-linux-${ARGOCD_ARCH}
-          chmod +x $HOME/.local/bin/argocd
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Deploy
         env:
-          ARGOCD_SERVER: ${{ vars.ARGOCD_SERVER }}
-          ARGOCD_AUTH_TOKEN: ${{ secrets.ARGOCD_TOKEN }}
+          BRANCH: ${{ needs.build.outputs.branch }}
+          IMAGE_TAG: ${{ needs.build.outputs.image-tag }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          BRANCH="${{ needs.build.outputs.branch }}"
-          IMAGE_TAG="${{ needs.build.outputs.image-tag }}"
-
-          if [ "${{ github.event_name }}" == "pull_request" ]; then
-            RESOURCE_NAME="pr-${{ github.event.pull_request.number }}"
-            APP_NAME="smart-assistant-$RESOURCE_NAME"
-            TARGET_REVISION="${{ github.event.pull_request.head.ref }}"
-            SYNC_REVISION="${{ github.event.pull_request.head.sha }}"
-
+          if [ -n "$PR_NUMBER" ]; then
             PR_STATE=$(curl -fsSL \
-              -H "Authorization: Bearer ${{ github.token }}" \
+              -H "Authorization: Bearer $GH_TOKEN" \
               -H "Accept: application/vnd.github+json" \
-              "${{ github.api_url }}/repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}" | jq -r '.state')
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" | jq -r '.state')
             if [ "$PR_STATE" != "open" ]; then
-              echo "PR #${{ github.event.pull_request.number }} is $PR_STATE, skipping deploy."
+              echo "PR #$PR_NUMBER is $PR_STATE, removing its preview instead."
+              ./scripts/remove-preview.sh "$PR_NUMBER"
               exit 0
             fi
+            NAMESPACE=smart-assistant-preview
+            RESOURCE_NAME="pr-$PR_NUMBER"
+            URL="https://$RESOURCE_NAME.smart-assistant.bambom.org"
           else
+            NAMESPACE=smart-assistant
             RESOURCE_NAME="$BRANCH"
-            APP_NAME="smart-assistant-$RESOURCE_NAME"
-            TARGET_REVISION="${{ github.ref_name }}"
-            SYNC_REVISION="$TARGET_REVISION"
-          fi
-
-          argocd app create "$APP_NAME" \
-            --upsert \
-            --project default \
-            --repo https://github.com/ayuvlasenko/smart-assistant.git \
-            --path deploy \
-            --revision "$TARGET_REVISION" \
-            --dest-server https://kubernetes.default.svc \
-            --dest-namespace smart-assistant \
-            --grpc-web
-
-          argocd app set "$APP_NAME" \
-            --revision "$TARGET_REVISION" \
-            --helm-set server.image.tag="$IMAGE_TAG" \
-            --helm-set clicker.image.tag="$IMAGE_TAG" \
-            --helm-set resourceName="$RESOURCE_NAME" \
-            --helm-set branch="$BRANCH" \
-            --grpc-web
-
-          argocd app sync "$APP_NAME" --revision "$SYNC_REVISION" --grpc-web
-          argocd app wait "$APP_NAME" --timeout 300 --health --grpc-web
-
-          # Job summary
-          if [ "$RESOURCE_NAME" == "main" ]; then
             URL="https://smart-assistant.bambom.org"
-          else
-            URL="https://${RESOURCE_NAME}.smart-assistant.bambom.org"
           fi
 
-          echo "## Deployment Complete" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Property | Value |" >> $GITHUB_STEP_SUMMARY
-          echo "|----------|-------|" >> $GITHUB_STEP_SUMMARY
-          echo "| App | $APP_NAME |" >> $GITHUB_STEP_SUMMARY
-          echo "| Branch | $BRANCH |" >> $GITHUB_STEP_SUMMARY
-          echo "| Image | \`$IMAGE_TAG\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| URL | $URL |" >> $GITHUB_STEP_SUMMARY
+          helm upgrade --install "smart-assistant-$RESOURCE_NAME" deploy \
+            --namespace "$NAMESPACE" \
+            --set-string server.image.tag="$IMAGE_TAG" \
+            --set-string clicker.image.tag="$IMAGE_TAG" \
+            --set-string resourceName="$RESOURCE_NAME" \
+            --set-string branch="$BRANCH" \
+            --history-max 5 \
+            --wait --timeout 6m
+
+          {
+            echo "## Deployment Complete"
+            echo ""
+            echo "| Property | Value |"
+            echo "|----------|-------|"
+            echo "| Release | $NAMESPACE/smart-assistant-$RESOURCE_NAME |"
+            echo "| Image | \`$IMAGE_TAG\` |"
+            echo "| URL | $URL |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Show why the deploy failed
+        if: failure()
+        env:
+          NAMESPACE: ${{ github.event_name == 'pull_request' && 'smart-assistant-preview' || 'smart-assistant' }}
+          RESOURCE_NAME: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || needs.build.outputs.branch }}
+        run: |
+          kubectl get pods -n "$NAMESPACE" -l "resourceName=$RESOURCE_NAME"
+          kubectl logs -n "$NAMESPACE" -l "resourceName=$RESOURCE_NAME" --all-containers --prefix --tail=50 || true
+          kubectl events -n "$NAMESPACE" --types=Warning | tail -20

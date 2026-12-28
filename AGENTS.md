@@ -28,7 +28,7 @@ pnpm --filter server exec node --import tsx --import ./src/test/load-test-env.ts
 
 This command builds nothing. After a change in `packages/webapp-protocol`, run `pnpm --filter webapp-protocol build` first: the test reads the compiled package, and the types do not show that it is old.
 
-Manage MongoDB migrations with `pnpm --filter server migrate:create|migrate:up|migrate:down|migrate:status`, and read `apps/server/migrations/README.md` before you write one. Write a migration that the old code survives, or say in the commit message what the old code does meanwhile: the old pods and the other previews work with the migrated data until they are replaced. Change `lockTtl` in `apps/server/migrate-mongo-config.js` and `migration.activeDeadlineSeconds` in `deploy/migration/values.yaml` together.
+Manage MongoDB migrations with `pnpm --filter server migrate:create|migrate:up|migrate:down|migrate:status`, and read `apps/server/migrations/README.md` before you write one. Write a migration that the old code survives, or say in the commit message what the old code does meanwhile: the old pods and the other previews work with the migrated data until they are replaced. Change `lockTtl` in `apps/server/migrate-mongo-config.js` and `migration.activeDeadlineSeconds` in `deploy/values.yaml` together.
 
 Before a commit, run `pnpm format`, then `pnpm typecheck`, `pnpm lint` and `pnpm test`; CI runs the same three checks. Lint does not replace typecheck: `build` of the server excludes tests and `src/test/`, and `build` of the clicker checks no types.
 

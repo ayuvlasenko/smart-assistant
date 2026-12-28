@@ -40,6 +40,17 @@ server:
   secrets:
     base: server-secrets-base
 
+migration:
+  activeDeadlineSeconds: 300
+  backoffLimit: 2
+  resources:
+    requests:
+      memory: "256Mi"
+      cpu: "200m"
+    limits:
+      memory: "2Gi"
+      cpu: "1000m"
+
 clicker:
   image:
     repository: docker.bambom.org/smart-assistant-clicker
