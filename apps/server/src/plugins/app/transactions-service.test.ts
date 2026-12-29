@@ -1,9 +1,11 @@
 import Fastify from "fastify";
+import { MongoServerError } from "mongodb";
 import assert from "node:assert/strict";
 import { describe, it, TestContext } from "node:test";
 import { createLoggerCollector } from "../../test/logger-collector.js";
 import { useTestMongo } from "../../test/mongo.js";
 import { MetricsService } from "./metrics-service.js";
+import { TransactionTimeoutError } from "./transaction-errors.js";
 import {
     TransactionsOptions,
     TransactionsService,
@@ -139,16 +141,23 @@ void describe("TransactionsService", () => {
 
         await assert.rejects(
             transactions.run("test", async ({ session }) => {
-                attempts += 1;
-
                 await counters.findOne({ name: "a" }, { session });
                 await counters.updateOne({ name: "a" }, { $inc: { hits: 1 } });
+                attempts += 1;
+
                 await counters.updateOne(
                     { name: "a" },
                     { $inc: { hits: 100 } },
                     { session },
                 );
             }),
+            (err) => {
+                assert.ok(err instanceof TransactionTimeoutError);
+                assert.ok(err.cause instanceof MongoServerError);
+                assert.equal(err.cause.codeName, "WriteConflict");
+
+                return true;
+            },
         );
 
         assert.ok(attempts > 1);
