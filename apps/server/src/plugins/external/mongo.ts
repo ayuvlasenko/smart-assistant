@@ -8,6 +8,7 @@ export const autoConfig = (fastify: FastifyInstance): FastifyMongodbOptions => {
     return {
         forceClose: true,
         monitorCommands: true,
+        socketTimeoutMS: 30_000,
         url: fastify.getDecorator<Env>("config").DATABASE_URL,
     };
 };

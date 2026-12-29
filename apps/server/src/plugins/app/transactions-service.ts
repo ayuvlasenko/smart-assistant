@@ -4,6 +4,7 @@ import { ClientSession, MongoClient } from "mongodb";
 import { Histogram } from "prom-client";
 import { AppLogger } from "./app-logger.js";
 import { MetricsService } from "./metrics-service.js";
+import { TransactionTimeoutError } from "./transaction-errors.js";
 
 export type TransactionEffect = () => Promise<void> | void;
 
@@ -57,26 +58,37 @@ export class TransactionsService<TName extends string = string> {
         const startedAt = performance.now();
         let attempts = 0;
         let committedEffects: TransactionEffect[] = [];
+        let lastError: unknown;
         let result: TResult;
 
         try {
             result = await this.client.withSession((session) =>
-                session.withTransaction(
-                    () => {
-                        const effects: TransactionEffect[] = [];
+                session.withTransaction(async () => {
+                    if (attempts > 0 && this.isTimeOver(startedAt)) {
+                        throw new TransactionTimeoutError(
+                            name,
+                            this.timeoutMilliseconds,
+                            { cause: lastError },
+                        );
+                    }
 
-                        attempts += 1;
-                        committedEffects = effects;
+                    const effects: TransactionEffect[] = [];
 
-                        return callback({
+                    attempts += 1;
+                    committedEffects = effects;
+
+                    try {
+                        return await callback({
                             session,
                             afterCommit: (effect) => {
                                 effects.push(effect);
                             },
                         });
-                    },
-                    { timeoutMS: this.timeoutMilliseconds },
-                ),
+                    } catch (err) {
+                        lastError = err;
+                        throw err;
+                    }
+                }),
             );
         } finally {
             this.attempts.observe({ name }, attempts);
@@ -89,6 +101,10 @@ export class TransactionsService<TName extends string = string> {
         await this.runEffects(name, committedEffects);
 
         return result;
+    }
+
+    private isTimeOver(startedAt: number): boolean {
+        return performance.now() - startedAt >= this.timeoutMilliseconds;
     }
 
     private async runEffects(
